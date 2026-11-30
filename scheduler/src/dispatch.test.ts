@@ -44,7 +44,7 @@ async function outcome(steps: Step[]) {
 describe("workflowFor", () => {
   it("maps the two crons to their workflow files", () => {
     expect(workflowFor("0 6 * * *")).toBe("daily.yml");
-    expect(workflowFor("0 8 * * 1")).toBe("weekly.yml");
+    expect(workflowFor("0 7 * * MON")).toBe("weekly.yml");
     expect(Object.values(WORKFLOWS).sort()).toEqual(["daily.yml", "weekly.yml"]);
   });
 

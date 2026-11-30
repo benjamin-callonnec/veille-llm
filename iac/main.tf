@@ -6,7 +6,7 @@ locals {
   script_name = "veille-llm-scheduler"
   crons = [
     "0 6 * * *", # daily.yml, every day 06:00 UTC
-    "0 8 * * 1", # weekly.yml, Monday 08:00 UTC
+    "0 7 * * MON", # weekly.yml, Monday 07:00 UTC
   ]
 }
 

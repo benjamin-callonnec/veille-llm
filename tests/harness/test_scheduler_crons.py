@@ -29,7 +29,7 @@ def test_every_cron_starts_a_workflow_that_exists_and_can_be_dispatched():
 
 
 def test_the_crons_match_the_documented_times():
-    assert _worker_workflows() == {"0 6 * * *": "daily.yml", "0 8 * * 1": "weekly.yml"}
+    assert _worker_workflows() == {"0 6 * * *": "daily.yml", "0 7 * * MON": "weekly.yml"}
 
 
 def test_terraform_and_setup_files_hold_no_account_id_or_token():

@@ -5,7 +5,7 @@ export const REPO = "benjamin-callonnec/veille-llm";
 // The crons that Terraform sets (iac/main.tf); tests/harness/test_scheduler_crons.py keeps both in step.
 export const WORKFLOWS: Record<string, string> = {
   "0 6 * * *": "daily.yml",
-  "0 8 * * 1": "weekly.yml",
+  "0 7 * * MON": "weekly.yml",
 };
 
 export function workflowFor(cron: string): string {
