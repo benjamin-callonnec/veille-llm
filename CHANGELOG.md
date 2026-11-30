@@ -5,6 +5,11 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-11-30
+
+### Fixed
+- Weekly mail: the Cloudflare cron counted day 1 as Sunday, so it fired on Sunday instead of Monday. It now uses `MON` and runs at 07:00 UTC, one hour after the daily run.
+
 ## [0.22.0] - 2026-11-27
 
 ### Added
