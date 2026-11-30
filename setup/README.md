@@ -1,7 +1,7 @@
 # Setup du planificateur Cloudflare (#38)
 
 Étapes manuelles, **une seule fois**. Le Worker `veille-llm-scheduler` déclenche `daily.yml` (tous les jours
-06:00 UTC) et `weekly.yml` (lundi 08:00 UTC) par `workflow_dispatch` : les crons GitHub démarrent avec des
+06:00 UTC) et `weekly.yml` (lundi 07:00 UTC) par `workflow_dispatch` : les crons GitHub démarrent avec des
 heures de retard. Design : `docs/superpowers/specs/2026-11-23-cloudflare-scheduler-design.md`.
 
 Aucun identifiant de compte ni aucun token dans git (repo public) : tout passe par des variables
@@ -89,4 +89,4 @@ Test local : `make scheduler-dev` (il utilise le `wrangler` épinglé dans `sche
 global trop ancien refuse la `compatibility_date`), puis dans un autre terminal
 `curl "http://localhost:8787/__scheduled?cron=0+6+*+*+*"`. Il faut un `scheduler/.dev.vars` (ignoré par git)
 qui porte `GITHUB_TOKEN=...`. **Avec un vrai token, cela lance un vrai `daily` sur `main`** ; ne jamais
-simuler le cron du lundi (`0+8+*+*+1`), qui envoie la newsletter.
+simuler le cron du lundi (`0+7+*+*+MON`), qui envoie la newsletter.

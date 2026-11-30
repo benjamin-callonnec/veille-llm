@@ -10,7 +10,7 @@ describe("scheduled", () => {
   it("dispatches the workflow of the cron that fired", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
-    await run("0 8 * * 1", "t");
+    await run("0 7 * * MON", "t");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
     expect(url).toContain("/workflows/weekly.yml/dispatches");
