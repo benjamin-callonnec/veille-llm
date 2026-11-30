@@ -5,6 +5,9 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ## [Unreleased]
 
+### Changed
+- Reader: the placeholder of the empty composer no longer rotates every few seconds. It is drawn once each time the composer opens (page refresh, catalogue to reader); with recommendations it shows the first one (Tab fills it).
+
 ## [0.22.1] - 2026-11-30
 
 ### Fixed
