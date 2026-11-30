@@ -465,3 +465,19 @@ test("the composer does not always open on the same text: each opening is drawn 
   expect(placeholder()).not.toBe(FIRST_HINT);
   second.view.unmount();
 });
+
+test("the placeholder stays put when skills or reports arrive after it opened", () => {
+  for (let seed = 1; seed <= 40; seed++) {
+    let x = seed;
+    const random = vi.spyOn(Math, "random").mockImplementation(() => {
+      x = (x * 16807) % 2147483647;
+      return x / 2147483647;
+    });
+    const { view, props } = setup({ speech: null });
+    const before = placeholder();
+    view.rerender(<Composer {...props} skills={SKILLS} hasReports />);
+    expect(placeholder()).toBe(before);
+    view.unmount();
+    random.mockRestore();
+  }
+});

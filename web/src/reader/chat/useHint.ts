@@ -11,7 +11,8 @@ export function useHint(
   have: Available,
   recommendations: string[],
 ): { text: string; reco: string | null } {
-  const [order] = useState(() => shuffledOrder(ENTRY_COUNT));
+  // drawn once, with what exists at that moment: skills or reports arriving later change nothing
+  const [idle] = useState(() => idleHint(0, have, shuffledOrder(ENTRY_COUNT)));
   const reco = recoAt(0, recommendations);
-  return { text: reco ?? idleHint(0, have, order), reco };
+  return { text: reco ?? idle, reco };
 }
