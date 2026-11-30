@@ -94,7 +94,6 @@ export function Composer({
   const ready = shown.trim().length > 0 || images.length > 0;
 
   const hint = useHint(
-    !streaming && !ready,
     { skills: skills.length > 0, reports: hasReports, dictation: Boolean(engine) },
     recommendations,
   );
@@ -238,7 +237,6 @@ export function Composer({
             ref={area}
             aria-label="Message"
             placeholder={streaming ? "Answering…" : hint.text}
-            className={hint.fading ? "hint-fading" : undefined}
             rows={1}
             value={shown}
             onChange={(e) => {
