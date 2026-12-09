@@ -32,5 +32,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run list -R "${{ github.repository }}" --workflow ${{ matrix.workflow }}.yml --status success --limit 1 --json createdAt \
+          gh run list -R "${{ github.repository }}" --workflow ${{ matrix.workflow }}.yml --limit 20 --json createdAt,conclusion \
             | PYTHONPATH=src python3 -m veille_llm.freshness --max-hours ${{ matrix.hours }} --name ${{ matrix.workflow }}

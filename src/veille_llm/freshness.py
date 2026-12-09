@@ -1,8 +1,9 @@
 """Alert when no `daily` (or other `--name`) run succeeded recently (the Worker may have stopped).
 
-Reads `gh run list --workflow daily.yml --status success --json createdAt` on stdin (newest first)
-and exits 1 when the latest successful run is older than `--max-hours` (30 by default), or when the
-input is unreadable: a silent check is worse than a noisy one. Standard library only.
+Reads `gh run list --workflow daily.yml --json createdAt,conclusion` on stdin (newest first; not
+`--status success`, which skipped a successful run) and exits 1 when the latest successful run is
+older than `--max-hours` (30 by default), or when the input is unreadable: a silent check is worse
+than a noisy one. Standard library only.
 """
 
 import argparse
@@ -21,9 +22,10 @@ def check(
     runs: list[dict], now: datetime, max_hours: float, name: str = "daily"
 ) -> tuple[bool, str]:
     """(fresh, message): fresh when the latest successful run is at most `max_hours` old."""
-    if not runs:
+    succeeded = [run for run in runs if run.get("conclusion") == "success"]
+    if not succeeded:
         return False, f"no successful {name} run found"
-    created = datetime.fromisoformat(runs[0]["createdAt"].replace("Z", "+00:00"))
+    created = datetime.fromisoformat(succeeded[0]["createdAt"].replace("Z", "+00:00"))
     age = (now - created).total_seconds() / 3600
     return (
         age <= max_hours,
