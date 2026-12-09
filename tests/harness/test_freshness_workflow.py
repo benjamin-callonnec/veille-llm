@@ -25,5 +25,7 @@ def test_it_watches_daily_within_30_hours_and_weekly_within_8_days():
 
 def test_it_asks_for_the_latest_successful_run_and_checks_its_age():
     assert "--workflow ${{ matrix.workflow }}.yml" in WORKFLOW
-    assert "--status success" in WORKFLOW
+    # `--status success` skipped a successful run (2026-12-08): filter on the conclusion instead
+    assert "--status" not in WORKFLOW
+    assert "--json createdAt,conclusion" in WORKFLOW
     assert "PYTHONPATH=src python3 -m veille_llm.freshness" in WORKFLOW
