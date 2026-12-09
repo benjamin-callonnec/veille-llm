@@ -5,6 +5,11 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ## [Unreleased]
 
+## [0.22.3] - 2026-12-09
+
+### Fixed
+- Freshness check: it no longer relies on `gh run list --status success`, which skipped a successful daily run and raised a false alarm. It reads the last 20 runs and keeps the latest one that succeeded.
+
 ## [0.22.2] - 2026-11-30
 
 ### Changed
