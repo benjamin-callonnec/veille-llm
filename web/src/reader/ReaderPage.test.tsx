@@ -893,15 +893,24 @@ test("the PDF is shown when the preference is the PDF", async () => {
   expect(screen.queryByText("Article body.")).toBeNull();
 });
 
-test("while the article loads, a loading state is shown and never the PDF", async () => {
+test("while the article loads the PDF shows, then the reading view takes over", async () => {
   let answer: (r: Response) => void = () => {};
   setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
-  expect(await screen.findByText("Loading the article…")).toBeTruthy();
-  await new Promise((r) => setTimeout(r, 20)); // the PDF has had time to open
-  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
   answer(await anArticle());
   expect(await screen.findByText("Article body.")).toBeTruthy();
   expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+});
+
+test("once the reader is in the PDF, a ready article waits for a click", async () => {
+  let answer: (r: Response) => void = () => {};
+  setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
+  fireEvent.wheel(await screen.findByTestId("pdf-scroll"));
+  answer(await anArticle());
+  const offer = await screen.findByRole("button", { name: "Basculer sur la vue lecture" });
+  expect(screen.queryByText("Article body.")).toBeNull();
+  await userEvent.click(offer);
+  expect(await screen.findByText("Article body.")).toBeTruthy();
 });
 
 test("choosing the view in the settings switches it without a reload", async () => {
@@ -1190,4 +1199,23 @@ test("a figure arXiv could not convert opens in the PDF view", async () => {
   await waitFor(() => expect(field.value).toBe("3"));
   // the setting says PDF, so the gear brings the reading view back
   expect(localStorage.getItem("veille-reader-view")).toBe("pdf");
+});
+
+test("a jump made while the article loads keeps the reader in the PDF", async () => {
+  let answer: (r: Response) => void = () => {};
+  setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
+  await screen.findByText("Text of page 1");
+  await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "Where?{Enter}");
+  await userEvent.click(await screen.findByRole("button", { name: "p.3" }));
+  answer(await anArticle());
+  expect(await screen.findByRole("button", { name: "Basculer sur la vue lecture" })).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("a paper without a PDF says its article is loading", async () => {
+  setup({
+    load: async () => ({ ...item(), has_pdf: false }),
+    article: () => new Promise<Response>(() => {}),
+  });
+  expect(await screen.findByText("Loading the article…")).toBeTruthy();
 });
