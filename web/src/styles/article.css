@@ -185,3 +185,43 @@
   color: var(--accent);
   border-color: var(--accent);
 }
+/* LaTeXML lists draw their own bullet or number (ltx_tag_item) before a paragraph block */
+.article-view li.ltx_item {
+  display: flex;
+  gap: 0.6em;
+  align-items: baseline;
+  list-style: none;
+}
+.article-view li.ltx_item > .ltx_tag_item {
+  flex: none;
+}
+.article-view li.ltx_item > .ltx_para {
+  flex: 1;
+  min-width: 0;
+}
+.article-view li.ltx_item > .ltx_para > p:first-child {
+  margin-top: 0;
+}
+.article-view ul.ltx_itemize,
+.article-view ol.ltx_enumerate {
+  padding-left: 1em;
+}
+/* LaTeX fonts, kept as classes by LaTeXML */
+.article-view .ltx_font_bold {
+  font-weight: 700;
+}
+.article-view .ltx_font_italic {
+  font-style: italic;
+}
+.article-view .ltx_font_typewriter {
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+}
+.article-view .ltx_font_smallcaps {
+  font-variant: small-caps;
+}
+/* LaTeX text colours: as written on a light page; in the dark themes the lightness flips and the
+   hue stays (navy becomes light blue, black becomes light), like the inverted PDF */
+.article-view [style*="--ltx-fg-color"] {
+  color: oklch(from var(--ltx-fg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h);
+}

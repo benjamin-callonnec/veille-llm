@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 6
+CLEANER_VERSION: int = 7
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -43,6 +43,8 @@ SVG_ATTRIBUTES = set(
     " overflow version".split()
 )
 SVG_URL = re.compile(r"url\(#[\w.:-]+\)")
+# The only part of a style kept: LaTeX's text colour, a plain hex value the reader's CSS uses.
+TEXT_COLOUR = re.compile(r"\s*--ltx-fg-color\s*:\s*(#[0-9a-fA-F]{3,8})\s*")
 DROPPED_CLASSES = {"ltx_page_header", "ltx_page_footer", "ltx_role_report", "ltx_dates"}
 PAPER_ID = re.compile(r"/html/(\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v(\d+))?")
 
@@ -145,6 +147,10 @@ class _Cleaner(HTMLParser):
 
     def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
         kept = self._kept(attrs, ATTRIBUTES)
+        for declaration in (dict(attrs).get("style") or "").split(";"):
+            if colour := TEXT_COLOUR.fullmatch(declaration):
+                kept.append(("style", f"--ltx-fg-color:{colour.group(1)}"))
+                break
         if tag == "sup" and "ltx_note_mark" in dict(kept).get("class", "").split():
             kept.append(("tabindex", "0"))  # a tap or Tab opens the footnote bubble
         if tag == "img":
