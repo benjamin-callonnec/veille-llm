@@ -50,3 +50,13 @@
 ::highlight(flash) {
   background-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
+/* the reader's highlights, in the colours of the PDF ones */
+::highlight(hl-yellow) {
+  background-color: var(--hl-yellow);
+}
+::highlight(hl-green) {
+  background-color: var(--hl-green);
+}
+::highlight(hl-red) {
+  background-color: var(--hl-red);
+}

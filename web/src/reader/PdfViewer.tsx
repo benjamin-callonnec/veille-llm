@@ -18,9 +18,10 @@ import { SearchBar } from "./SearchBar";
 
 export interface ViewerHighlight {
   id: number;
-  page: number;
+  page: number | null;
   color: string;
-  rects: Rect[];
+  /** Null for a highlight made in the reading view: not painted here. */
+  rects: Rect[] | null;
 }
 
 export interface Selection {
@@ -191,7 +192,7 @@ function PageView({
         ))}
       </div>
       {highlights.flatMap((h) =>
-        h.rects.map(([x, y, w, ht], i) => (
+        (h.rects ?? []).map(([x, y, w, ht], i) => (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: rects of one highlight are fixed
             key={`${h.id}-${i}`}

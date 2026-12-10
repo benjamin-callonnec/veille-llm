@@ -19,6 +19,8 @@ const hl = (id: number, page: number, color: string, text: string) => ({
   color,
   text,
   rects: [],
+  prefix: null,
+  suffix: null,
   created_at: "x",
 });
 const list = [hl(1, 1, "yellow", "first"), hl(2, 3, "green", "<i>second</i>")];
@@ -27,7 +29,7 @@ const toggle = (n: number) => screen.getByRole("button", { name: `Highlights (${
 test("lists highlights, filters by colour, jumps and deletes", async () => {
   const onGo = vi.fn();
   const onRemove = vi.fn();
-  render(<HighlightsStrip highlights={list} onGo={onGo} onRemove={onRemove} />);
+  render(<HighlightsStrip highlights={list} missing={new Set()} onGo={onGo} onRemove={onRemove} />);
   await userEvent.click(toggle(2));
   expect(screen.getByText(/<i>second<\/i>/)).toBeTruthy();
   expect(document.querySelector("i")).toBeNull();
@@ -40,7 +42,9 @@ test("lists highlights, filters by colour, jumps and deletes", async () => {
 });
 
 test("is closed by default and handles an empty list", async () => {
-  render(<HighlightsStrip highlights={[]} onGo={() => {}} onRemove={() => {}} />);
+  render(
+    <HighlightsStrip highlights={[]} missing={new Set()} onGo={() => {}} onRemove={() => {}} />,
+  );
   expect(toggle(0)).toBeTruthy();
   expect(screen.queryByRole("list")).toBeNull();
   await userEvent.click(toggle(0));
@@ -48,7 +52,9 @@ test("is closed by default and handles an empty list", async () => {
 });
 
 test("the toggle is a quiet icon with the count, not a text button", () => {
-  render(<HighlightsStrip highlights={list} onGo={() => {}} onRemove={() => {}} />);
+  render(
+    <HighlightsStrip highlights={list} missing={new Set()} onGo={() => {}} onRemove={() => {}} />,
+  );
   const button = toggle(2);
   expect(button.querySelector("svg")).not.toBeNull();
   expect(button.textContent).toBe("2"); // the count only
@@ -56,7 +62,9 @@ test("the toggle is a quiet icon with the count, not a text button", () => {
 });
 
 test("every action of a row is an icon with a name, and copy puts the passage on the clipboard", async () => {
-  render(<HighlightsStrip highlights={list} onGo={() => {}} onRemove={() => {}} />);
+  render(
+    <HighlightsStrip highlights={list} missing={new Set()} onGo={() => {}} onRemove={() => {}} />,
+  );
   await userEvent.click(toggle(2));
   for (const name of ["Copy highlight", "Delete highlight"]) {
     const buttons = screen.getAllByRole("button", { name });
@@ -69,7 +77,9 @@ test("every action of a row is an icon with a name, and copy puts the passage on
 });
 
 test("a row shows its colour as a dot and its text as plain readable text", async () => {
-  render(<HighlightsStrip highlights={list} onGo={() => {}} onRemove={() => {}} />);
+  render(
+    <HighlightsStrip highlights={list} missing={new Set()} onGo={() => {}} onRemove={() => {}} />,
+  );
   await userEvent.click(toggle(2));
   const rows = screen.getAllByRole("listitem");
   expect(rows[0]?.querySelector(".hl-dot.hl-yellow")).not.toBeNull();
@@ -83,7 +93,9 @@ test("a row shows its colour as a dot and its text as plain readable text", asyn
 
 test("a long list stays in a scrollable region and long text is only clipped by style", async () => {
   const many = Array.from({ length: 40 }, (_, i) => hl(i + 1, 1, "red", `passage ${i}`));
-  render(<HighlightsStrip highlights={many} onGo={() => {}} onRemove={() => {}} />);
+  render(
+    <HighlightsStrip highlights={many} missing={new Set()} onGo={() => {}} onRemove={() => {}} />,
+  );
   await userEvent.click(toggle(40));
   expect(screen.getAllByRole("listitem")).toHaveLength(40);
   expect(screen.getByText("passage 39")).toBeTruthy();
@@ -95,6 +107,7 @@ test("a row goes back to the exact place: the page, the stored rects and the tex
   render(
     <HighlightsStrip
       highlights={[{ ...hl(1, 2, "yellow", "placed"), rects }]}
+      missing={new Set()}
       onGo={onGo}
       onRemove={() => {}}
     />,
@@ -102,4 +115,24 @@ test("a row goes back to the exact place: the page, the stored rects and the tex
   await userEvent.click(toggle(1));
   await userEvent.click(screen.getByRole("button", { name: /placed/ }));
   expect(onGo).toHaveBeenCalledWith(2, rects, "placed");
+});
+
+test("rows that cannot be placed in this view say so, and a row without page shows none", async () => {
+  const loose = { ...hl(3, 1, "red", "loose"), page: null, rects: null };
+  render(
+    <HighlightsStrip
+      highlights={[...list, loose]}
+      missing={new Set([2, 3])}
+      onGo={() => {}}
+      onRemove={() => {}}
+    />,
+  );
+  await userEvent.click(toggle(3));
+  const rows = screen.getAllByRole("listitem");
+  expect(rows.map((r) => r.textContent?.includes("introuvable dans cette vue"))).toEqual([
+    false,
+    true,
+    true,
+  ]);
+  expect(rows[2]?.textContent).not.toMatch(/p\./);
 });

@@ -91,7 +91,15 @@ const fakeApi = () => {
   const api: HighlightsApi = {
     list: async () => [...rows],
     add: vi.fn(async (_i, body) => {
-      const row = { id: rows.length + 1, created_at: "now", ...body };
+      const row = {
+        id: rows.length + 1,
+        created_at: "now",
+        page: null,
+        rects: null,
+        prefix: null,
+        suffix: null,
+        ...body,
+      };
       rows.push(row);
       return row;
     }),
@@ -517,6 +525,8 @@ test("a highlight row goes back to its stored place and flashes it", async () =>
         color: "yellow",
         text: "placed",
         rects: [[0.1, 0.5, 0.3, 0.02]],
+        prefix: null,
+        suffix: null,
         created_at: "now",
       },
     ],
@@ -531,13 +541,67 @@ test("a highlight row goes back to its stored place and flashes it", async () =>
 
 test("a highlight without stored rects goes to its page without error", async () => {
   setup({
-    highlights: [{ id: 8, page: 2, color: "green", text: "old", rects: [], created_at: "now" }],
+    highlights: [
+      {
+        id: 8,
+        page: 2,
+        color: "green",
+        text: "old",
+        rects: [],
+        prefix: null,
+        suffix: null,
+        created_at: "now",
+      },
+    ],
   });
   await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
   await userEvent.click(screen.getByRole("button", { name: /p\.2/ }));
   const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
   await waitFor(() => expect(field.value).toBe("2"));
   expect(document.querySelector("[data-flash]")).toBeNull();
+});
+
+test("a highlight made in the reading view goes to its page and text in the PDF", async () => {
+  setup({
+    highlights: [
+      {
+        id: 9,
+        page: 2,
+        color: "green",
+        text: "Text of page 2",
+        rects: null,
+        prefix: "x",
+        suffix: "y",
+        created_at: "now",
+      },
+    ],
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(screen.queryByText("introuvable dans cette vue")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /p\.2/ }));
+  await waitFor(() =>
+    expect(document.querySelector('[data-page="2"] [data-flash]')).not.toBeNull(),
+  );
+  expect(document.querySelector("[data-highlight]")).toBeNull();
+});
+
+test("a highlight without page is marked missing in the PDF view", async () => {
+  setup({
+    highlights: [
+      {
+        id: 9,
+        page: null,
+        color: "green",
+        text: "somewhere else",
+        rects: null,
+        prefix: null,
+        suffix: null,
+        created_at: "now",
+      },
+    ],
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(screen.getByText("introuvable dans cette vue")).toBeTruthy();
 });
 
 test("the quote of an ask-the-agent question flashes its place in the PDF", async () => {
@@ -914,7 +978,16 @@ test("in the reading view, a highlight row goes to its text", async () => {
   setup({
     article: richArticle,
     highlights: [
-      { id: 1, page: 2, color: "yellow", text: "large language model", rects: [], created_at: "x" },
+      {
+        id: 1,
+        page: 2,
+        color: "yellow",
+        text: "large language model",
+        rects: [],
+        prefix: null,
+        suffix: null,
+        created_at: "x",
+      },
     ],
   });
   await screen.findByText(/We train a large/);
@@ -922,4 +995,63 @@ test("in the reading view, a highlight row goes to its text", async () => {
   await userEvent.click(screen.getByRole("button", { name: /large language model/ }));
   await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
   expect(screen.queryByText("Position approchée")).toBeNull();
+});
+
+const selectInArticle = async () => {
+  const p = (await screen.findByText(/We train a large/)) as HTMLElement;
+  const range = document.createRange();
+  range.setStart(p.firstChild as Text, "We ".length);
+  range.setEnd(p.firstChild as Text, "We train".length);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.mouseUp(p);
+};
+
+test("in the reading view, a selection is highlighted with its text and context", async () => {
+  articleScroll();
+  const { api } = setup({ article: richArticle });
+  await selectInArticle();
+  await userEvent.click(await screen.findByRole("button", { name: "Highlight green" }));
+  expect(api.add).toHaveBeenCalledWith("a1", {
+    color: "green",
+    text: "train",
+    prefix: "1 IntroWe ",
+    suffix: " a large language model on tex",
+  });
+  expect(await screen.findByRole("button", { name: "Highlights (1)" })).toBeTruthy();
+});
+
+test("in the reading view, a highlight not found in the article is marked, not dropped", async () => {
+  articleScroll();
+  setup({
+    article: richArticle,
+    highlights: [
+      {
+        id: 1,
+        page: 2,
+        color: "yellow",
+        text: "nowhere in this article",
+        rects: [[0, 0, 1, 1]],
+        prefix: null,
+        suffix: null,
+        created_at: "x",
+      },
+    ],
+  });
+  await screen.findByText(/We train a large/);
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(await screen.findByText("introuvable dans cette vue")).toBeTruthy();
+});
+
+test("in the reading view, asking about a selection quotes it and highlights it", async () => {
+  articleScroll();
+  const { api, chatSent } = setup({ article: richArticle });
+  await screen.findByRole("textbox", { name: "Message" });
+  await selectInArticle();
+  await userEvent.type(
+    await screen.findByPlaceholderText("Ask about this passage…"),
+    "Why?{Enter}",
+  );
+  await waitFor(() => expect(chatSent).toEqual([{ kind: "text", text: "> train\n\nWhy?" }]));
+  expect(api.add).toHaveBeenCalledWith("a1", expect.objectContaining({ color: "yellow" }));
 });

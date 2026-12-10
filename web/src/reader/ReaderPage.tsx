@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { type FavoritesApi, httpFavorites, useFavorites } from "../hooks/useFavorites";
 import { isTyping } from "../lib/platform";
 import { loadReaderView, onReaderViewChange } from "../lib/readerView";
 import { defaultStorage } from "../lib/theme";
 import { formatModel } from "../lib/time";
-import { ArticleView } from "./ArticleView";
+import { type ArticleSelection, ArticleView } from "./ArticleView";
 import { type ChatApi, httpChatApi } from "./chat/api";
 import { ChatPane } from "./chat/ChatPane";
 import type { Label } from "./chat/events";
@@ -97,6 +97,8 @@ export function ReaderPage({
   const [source, setSource] = useState<PdfSource | null>(null);
   const [page, setPage] = useState(() => parseHash(window.location.hash).page ?? 1);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [articleSelection, setArticleSelection] = useState<ArticleSelection | null>(null);
+  const [articleMissing, setArticleMissing] = useState<number[]>([]);
   const [target, setTarget] = useState<Target | null>(null);
   const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -109,7 +111,10 @@ export function ReaderPage({
   // a jump waiting for the hidden view would fire when it shows again: drop it
   useEffect(() => {
     if (reading) setTarget(null);
-    else setArticleTarget(null);
+    else {
+      setArticleTarget(null);
+      setArticleSelection(null);
+    }
   }, [reading]);
   const { reports, reload } = useReports(itemId, reportsApi);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -267,9 +272,26 @@ export function ReaderPage({
     (p: number, rects?: Rect[], text?: string) => goTo(p, { rects, quote: text }),
     [goTo],
   );
+  // a highlight made in the reading view has no rects, and no page when the PDF text lacked it
+  const goToHighlight = useCallback(
+    (p: number | null, rects: Rect[] | null, text: string) => {
+      if (p !== null) goTo(p, { rects: rects ?? undefined, quote: text });
+      else if (reading) setArticleTarget({ quote: text, nonce: Date.now() });
+    },
+    [goTo, reading],
+  );
+  // the PDF view places a highlight by its rects, else by its text on its page
+  const missing = useMemo(
+    () =>
+      new Set(
+        reading ? articleMissing : highlights.filter((h) => h.page === null).map((h) => h.id),
+      ),
+    [reading, articleMissing, highlights],
+  );
 
   const closeBox = () => {
     setSelection(null);
+    setArticleSelection(null);
     window.getSelection()?.removeAllRanges();
   };
 
@@ -290,7 +312,14 @@ export function ReaderPage({
     );
   }
 
-  const strip = <HighlightsStrip highlights={highlights} onGo={goToRects} onRemove={remove} />;
+  const strip = (
+    <HighlightsStrip
+      highlights={highlights}
+      missing={missing}
+      onGo={goToHighlight}
+      onRemove={remove}
+    />
+  );
   const pdfPane = source ? (
     <>
       <PdfViewer
@@ -316,6 +345,9 @@ export function ReaderPage({
         html={article.article.html}
         target={articleTarget ?? undefined}
         onTargetDone={() => setArticleTarget(null)}
+        highlights={highlights}
+        onMissing={setArticleMissing}
+        onSelection={setArticleSelection}
       />
       {strip}
     </>
@@ -386,7 +418,6 @@ export function ReaderPage({
       )}
       {selection && (
         <SelectionBox
-          quote={selection.quote}
           anchor={selection.anchor}
           onAsk={(question) => {
             if (chat.streaming) {
@@ -394,12 +425,12 @@ export function ReaderPage({
               return;
             }
             setNotice(null);
-            void add(
-              selection.quote.page,
-              "yellow",
-              clip(selection.quote.text),
-              selection.quote.rects,
-            );
+            void add({
+              page: selection.quote.page,
+              color: "yellow",
+              text: clip(selection.quote.text),
+              rects: selection.quote.rects,
+            });
             void chat.send({
               kind: "ask_agent",
               quote: {
@@ -412,16 +443,43 @@ export function ReaderPage({
             closeBox();
           }}
           onHighlight={(color) => {
-            void add(
-              selection.quote.page,
+            void add({
+              page: selection.quote.page,
               color,
-              clip(selection.quote.text),
-              selection.quote.rects,
-            );
+              text: clip(selection.quote.text),
+              rects: selection.quote.rects,
+            });
             closeBox();
           }}
           onCopy={() => {
             navigator.clipboard?.writeText(selection.quote.text).catch(() => {});
+            closeBox();
+          }}
+          onClose={closeBox}
+        />
+      )}
+      {articleSelection && (
+        <SelectionBox
+          anchor={articleSelection.anchor}
+          onAsk={(question) => {
+            if (chat.streaming) {
+              setNotice("Wait for the current answer to finish before asking again.");
+              return;
+            }
+            setNotice(null);
+            const { text, prefix, suffix } = articleSelection;
+            void add({ color: "yellow", text: clip(text), prefix, suffix });
+            // shortcut: the article has no PDF page, so the passage goes as a quoted message
+            void chat.send({ kind: "text", text: `> ${clip(text)}\n\n${question}` });
+            closeBox();
+          }}
+          onHighlight={(color) => {
+            const { text, prefix, suffix } = articleSelection;
+            void add({ color, text: clip(text), prefix, suffix });
+            closeBox();
+          }}
+          onCopy={() => {
+            navigator.clipboard?.writeText(articleSelection.text).catch(() => {});
             closeBox();
           }}
           onClose={closeBox}

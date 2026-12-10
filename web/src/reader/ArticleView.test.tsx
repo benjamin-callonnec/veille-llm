@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ArticleView } from "./ArticleView";
@@ -91,4 +91,104 @@ test("nothing to go to is done at once", () => {
   );
   expect(scrollTo).not.toHaveBeenCalled();
   expect(done).toHaveBeenCalledTimes(1);
+});
+
+test("selecting text reports it with 30 characters of context on each side", () => {
+  Range.prototype.getBoundingClientRect = () => ({ right: 40, bottom: 60 }) as DOMRect;
+  const onSelection = vi.fn();
+  const long =
+    "<p>Some opening words that come first.</p><p>We train a large language model on" +
+    " a great deal of text, then we test it.</p>";
+  const { container } = render(<ArticleView html={long} onSelection={onSelection} />);
+  const p = container.querySelectorAll("p")[1] as HTMLElement;
+  const text = p.firstChild as Text;
+  const start = text.data.indexOf("language");
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, start + "language model".length);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.mouseUp(container.querySelector("article") as HTMLElement);
+  expect(onSelection).toHaveBeenLastCalledWith({
+    text: "language model",
+    prefix: "t come first.We train a large ",
+    suffix: " on a great deal of text, then",
+    anchor: { x: 40, y: 60 },
+  });
+  window.getSelection()?.removeAllRanges();
+  fireEvent.mouseUp(container.querySelector("article") as HTMLElement);
+  expect(onSelection).toHaveBeenLastCalledWith(null);
+});
+
+test("highlights are painted one Highlight per colour, and the unplaced ones are reported", () => {
+  const registry = new Map<string, { ranges: Range[] }>();
+  vi.stubGlobal("CSS", { highlights: registry });
+  vi.stubGlobal(
+    "Highlight",
+    class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    },
+  );
+  try {
+    const onMissing = vi.fn();
+    const hl = (id: number, color: string, text: string) => ({
+      id,
+      color,
+      text,
+      prefix: null,
+      suffix: null,
+    });
+    const { unmount } = render(
+      <ArticleView
+        html={body}
+        highlights={[
+          hl(1, "yellow", "large language model"),
+          hl(2, "yellow", "model on text"),
+          hl(3, "green", "nowhere in this text"),
+        ]}
+        onMissing={onMissing}
+      />,
+    );
+    expect(registry.get("hl-yellow")?.ranges.map(String)).toEqual([
+      "large language model",
+      "model on text",
+    ]);
+    expect(registry.has("hl-green")).toBe(false);
+    expect(onMissing).toHaveBeenLastCalledWith([3]);
+    unmount();
+    expect(registry.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a highlight with context is painted on the right occurrence", () => {
+  const registry = new Map<string, { ranges: Range[] }>();
+  vi.stubGlobal("CSS", { highlights: registry });
+  vi.stubGlobal(
+    "Highlight",
+    class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    },
+  );
+  try {
+    const { container } = render(
+      <ArticleView
+        html="<p>First the model is small.</p><p>Then the model is large.</p>"
+        highlights={[
+          { id: 1, color: "red", text: "the model is", prefix: "Then ", suffix: " large" },
+        ]}
+      />,
+    );
+    const [range] = registry.get("hl-red")?.ranges ?? [];
+    expect(range?.startContainer).toBe(container.querySelectorAll("p")[1]?.firstChild);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
