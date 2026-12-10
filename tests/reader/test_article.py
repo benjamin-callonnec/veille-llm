@@ -1,4 +1,5 @@
 import hashlib
+import threading
 import urllib.error
 from datetime import UTC, datetime, timedelta
 
@@ -222,3 +223,18 @@ def test_a_versioned_item_url_wins_over_the_pdf_version(store):
     fetch = FakeFetcher({PAGE_URL + "v3": page("<p>Third</p>")})
     row = ensure_article(store, "a1", URL + "v3", fetch, version=lambda: 1)
     assert "Third" in row["html"]
+
+
+def test_figures_download_together(store):
+    # three figures wait for one another: only a parallel download lets all three arrive
+    together = threading.Barrier(3, timeout=2)
+    pictures = {f"https://arxiv.org/html/2401.01234/x{i}.png" for i in range(3)}
+
+    def fetch(url):
+        if url in pictures:
+            together.wait()
+            return PNG + url.encode()
+        return page("".join(f"<img src='{u}'>" for u in sorted(pictures)))
+
+    html = ensure_article(store, "a1", URL, fetch)["html"]
+    assert html.count("<img") == 3
