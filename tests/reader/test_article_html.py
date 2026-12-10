@@ -19,7 +19,7 @@ def test_keeps_only_the_article():
     for text in ("Head", "Menu", "Foot"):
         assert text not in article.html
     assert article.title == "T"
-    assert CLEANER_VERSION == 3
+    assert CLEANER_VERSION == 4
 
 
 def test_keeps_structure_and_math():
@@ -148,3 +148,29 @@ def test_image_inside_other_dropped_markup_stays_dropped():
     assert result is not None
     assert result.images == []
     assert "<img" not in result.html
+
+
+def test_svg_figure_file_becomes_an_image():
+    body = (
+        "<figure id='F1'><object type='image/svg+xml' data='fig/plot.svg' class='ltx_graphics'"
+        " width='698' height='288'><p>fallback</p></object></figure>"
+        "<object type='application/x-shockwave-flash' data='x.swf'></object>"
+        "<object type='image/svg+xml' data='https://evil.example.org/x.svg'></object>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.images == ["https://arxiv.org/html/2401.00001v2/fig/plot.svg"]
+    assert (
+        result.html == '<figure id="F1"><img src="{{img:0}}" class="ltx_graphics" alt=""></figure>'
+    )
+
+
+def test_prescripts_are_kept():
+    body = (
+        "<math><mmultiscripts><mi>X</mi><none></none><mi>a</mi>"
+        "<mprescripts></mprescripts><mi>b</mi><none></none></mmultiscripts></math>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert "<mmultiscripts><mi>X</mi><none></none>" in result.html
+    assert "<mprescripts></mprescripts>" in result.html

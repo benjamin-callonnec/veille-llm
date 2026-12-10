@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 3
+CLEANER_VERSION: int = 4
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -15,7 +15,8 @@ HTML_TAGS = set(
 )
 MATH_TAGS = set(
     "math semantics mrow mi mo mn ms mtext mspace msub msup msubsup mfrac msqrt"
-    " mroot mover munder munderover mtable mtr mtd mstyle mpadded mphantom menclose".split()
+    " mroot mover munder munderover mtable mtr mtd mstyle mpadded mphantom menclose"
+    " mmultiscripts mprescripts none".split()
 )
 ALLOWED_TAGS = HTML_TAGS | MATH_TAGS
 VOID_TAGS = set("img br hr col wbr input meta link source area base embed param".split())
@@ -68,6 +69,8 @@ class _Cleaner(HTMLParser):
                 self.found = True
                 self.stack.append((tag, False, False))
             return
+        if tag == "object" and self._only_in_drawings():
+            self._svg_object(attrs)
         classes = set((dict(attrs).get("class") or "").split())
         dropped = tag in DROPPED_TAGS or bool(classes & DROPPED_CLASSES)
         emitted = not dropped and not self._dropping() and tag in ALLOWED_TAGS
@@ -79,6 +82,16 @@ class _Cleaner(HTMLParser):
             self.stack.append((tag, emitted, dropped))
             if tag == "h1" and emitted and not self.title_done:
                 self.in_title = True
+
+    def _svg_object(self, attrs: list[tuple[str, str | None]]) -> None:
+        """LaTeXML includes an SVG figure file as an <object>: show it as an <img>.
+
+        An SVG loaded by <img> never runs a script.
+        """
+        values = dict(attrs)
+        if values.get("type") == "image/svg+xml" and values.get("data"):
+            kept = [(name, value) for name, value in attrs if name in ("id", "class")]
+            self._emit_start("img", [*kept, ("alt", ""), ("src", values["data"])])
 
     def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
         kept = [(name, value) for name, value in attrs if name in ATTRIBUTES and value is not None]
