@@ -14,9 +14,17 @@
   background: var(--card);
 }
 .article-scroll {
+  position: relative; /* the headings' offsetTop, for "where am I" */
   flex: 1;
   overflow: auto;
   background: var(--bg);
+}
+.article-where {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .article-view {
   max-width: 68ch;
