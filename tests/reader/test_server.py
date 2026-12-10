@@ -536,3 +536,15 @@ def test_kindle_endpoint_send_failed_502_leaks_nothing(tmp_path, catalogue, capl
     for secret in (KINDLE_ENV["KINDLE_TO"], KINDLE_ENV["SMTP_USER"], KINDLE_ENV["SMTP_PASSWORD"]):
         assert secret not in response.text
         assert secret not in caplog.text
+
+
+def test_article_endpoint_follows_the_pdf_version(tmp_path, catalogue):
+    stamped = make_pdf(["arXiv:2401.01234v1 [cs.CL] 2 Jan 2024\nPaper"])
+    answers = {
+        "https://arxiv.org/pdf/2401.01234": stamped,
+        "https://arxiv.org/html/2401.01234v1": ARTICLE_PAGE,
+    }
+    app = create_app(tmp_path / "data", catalogue, fetch=lambda url: answers[url])
+    body = TestClient(app, base_url="http://127.0.0.1:8765").get("/api/items/a1/article").json()
+    assert "<p>Body</p>" in body["html"]
+    assert body["version"] == 1

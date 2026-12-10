@@ -13,6 +13,7 @@ from veille_reader.pdf import ARXIV_HOST, Fetcher, _lock_for, arxiv_id, default_
 from veille_reader.storage import ReaderStore
 
 RETRY_AFTER = timedelta(days=7)
+_VERSIONED = re.compile(r"v(\d+)$")
 MAX_IMAGE_BYTES_ARTICLE = 10 * 1024 * 1024
 # The cleaner emits `src` first on every kept <img>, and escapes text, so this only matches its own.
 _PLACEHOLDER_IMG = re.compile(r'<img src="\{\{img:(\d+)\}\}"([^>]*)>')
@@ -50,12 +51,13 @@ def _store_image(store: ReaderStore, item_id: str, url: str, fetch: Fetcher) -> 
     return image.id
 
 
-def _cached(row: dict | None, now: datetime) -> dict | None:
+def _cached(row: dict | None, now: datetime, version: int | None) -> dict | None:
     """The row when it still answers, raising for a recent known absence; None to refetch."""
     if row is None:
         return None
     if row["status"] == "ok":
-        return row if row["cleaner"] == CLEANER_VERSION else None
+        current = row["cleaner"] == CLEANER_VERSION and version in (None, row["version"])
+        return row if current else None
     if now - datetime.fromisoformat(row["checked_at"]) < RETRY_AFTER:
         raise ArticleError("no_html")
     return None
@@ -67,14 +69,20 @@ def ensure_article(
     item_url: str,
     fetch: Fetcher = default_fetcher,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    version: int | None = None,
 ) -> dict:
+    """`version` is the one of the cached PDF, so the article says what the PDF says."""
     identifier = arxiv_id(item_url)
     if identifier is None:
         raise ArticleError("no_html")
-    if (row := _cached(store.article(item_id), now())) is not None:
+    if pinned := _VERSIONED.search(identifier):  # the item url names its version: it wins
+        version = int(pinned.group(1))
+    elif version is not None:
+        identifier = f"{identifier}v{version}"
+    if (row := _cached(store.article(item_id), now(), version)) is not None:
         return row
     with _lock_for(identifier.replace("/", "_") + ".html"):
-        if (row := _cached(store.article(item_id), now())) is not None:
+        if (row := _cached(store.article(item_id), now(), version)) is not None:
             return row
         url = html_url(identifier)
         try:

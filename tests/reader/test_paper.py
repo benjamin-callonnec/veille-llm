@@ -1,7 +1,7 @@
 import pytest
 
 from veille_reader import paper
-from veille_reader.paper import PaperError, extract_outline, extract_pages, load_paper
+from veille_reader.paper import PaperError, extract_outline, extract_pages, load_paper, pdf_version
 from veille_reader.storage import ReaderStore
 
 from .pdf_factory import make_pdf
@@ -76,3 +76,15 @@ def test_a_scan_is_reported_as_having_no_text(tmp_path):
     store = ReaderStore(tmp_path / "data")
     loaded = load_paper(store, "a1", write(tmp_path, pages=["", ""]))
     assert loaded.has_text is False and loaded.page_count == 2
+
+
+def test_the_arxiv_stamp_gives_the_pdf_version(tmp_path):
+    stamped = write(
+        tmp_path, ["arXiv:2611.32884v1 [cs.AI] 28 Nov 2026\nLazy Agents", "2"], name="s.pdf"
+    )
+    assert pdf_version(stamped, "2611.32884") == 1
+    assert pdf_version(stamped, "2611.99999") is None  # a cited paper's stamp never counts
+    assert pdf_version(write(tmp_path, name="u.pdf"), "2611.32884") is None
+    bad = tmp_path / "bad.pdf"
+    bad.write_bytes(b"not a pdf")
+    assert pdf_version(bad, "2611.32884") is None

@@ -27,7 +27,7 @@ from veille_reader.images import IMAGE_ID, ImageError, decode_images
 from veille_reader.kindle import KindleError, send_to_kindle
 from veille_reader.limits import AgentLimits
 from veille_reader.memory import MAX_NOTES, StoreMemory
-from veille_reader.paper import PaperError, load_paper
+from veille_reader.paper import PaperError, load_paper, pdf_version
 from veille_reader.pdf import Fetcher, PdfError, arxiv_id, default_fetcher, ensure_pdf
 from veille_reader.quiz import (
     MAX_ANSWER,
@@ -298,8 +298,13 @@ def create_app(
         found = current_items().get(item_id)
         if found is None:
             return unknown()
+        url = str(found.get("url", ""))
+        try:  # the article of the PDF's version, so quotes and highlights match both views
+            version = pdf_version(ensure_pdf(store, item_id, url, fetch), arxiv_id(url) or "")
+        except PdfError:
+            version = None
         try:
-            row = ensure_article(store, item_id, str(found.get("url", "")), fetch)
+            row = ensure_article(store, item_id, url, fetch, version=version)
         except ArticleError as exc:
             status = 404 if exc.reason == "no_html" else 502
             return JSONResponse({"reason": exc.reason}, status_code=status)

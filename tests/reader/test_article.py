@@ -193,3 +193,19 @@ def test_relative_image_resolves_like_arxiv(store):
     )
     html = ensure_article(store, "a1", URL, fetch)["html"]
     assert f"/api/items/a1/images/{hashlib.sha256(PNG).hexdigest()}" in html
+
+
+def test_the_pdf_version_is_fetched_and_a_new_one_rebuilds(store):
+    fetch = FakeFetcher(
+        {PAGE_URL + "v1": page("<p>First</p>"), PAGE_URL + "v2": page("<p>Second</p>")}
+    )
+    assert "First" in ensure_article(store, "a1", URL, fetch, version=1)["html"]
+    assert ensure_article(store, "a1", URL, fetch, version=1)["version"] == 1
+    assert "Second" in ensure_article(store, "a1", URL, fetch, version=2)["html"]
+    assert fetch.calls == [PAGE_URL + "v1", PAGE_URL + "v2"]
+
+
+def test_a_versioned_item_url_wins_over_the_pdf_version(store):
+    fetch = FakeFetcher({PAGE_URL + "v3": page("<p>Third</p>")})
+    row = ensure_article(store, "a1", URL + "v3", fetch, version=1)
+    assert "Third" in row["html"]
