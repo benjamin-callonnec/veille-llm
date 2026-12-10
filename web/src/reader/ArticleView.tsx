@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { Label } from "./chat/events";
 import { FLASH_MS } from "./lib/goto";
 import {
   type ArticleTarget,
@@ -54,6 +55,19 @@ interface Props {
   onSelection?(selection: ArticleSelection | null): void;
   /** Buttons shown in the toolbar, after the outline. */
   actions?: ReactNode;
+  /** A figure arXiv could not convert: the reader shows it in the PDF. */
+  onOpenFigure?(label: Label): void;
+}
+
+const MISSING_TEXT = "Figure non convertie par arXiv — voir dans le PDF";
+
+/** "Figure 3.1" or "Table 2" from the caption of the figure holding `el`, null without one. */
+function figureLabel(el: Element): Label | null {
+  const caption = el.closest("figure")?.querySelector(":scope > figcaption")?.textContent ?? "";
+  const match = /^\s*(Figure|Fig\.?|Table)\s*(\d+(?:\.\d+)*)/i.exec(caption);
+  const [, kind = "", number = ""] = match ?? [];
+  if (!number) return null;
+  return { kind: /^tab/i.test(kind) ? "table" : "figure", number };
 }
 
 /** Flashes a range with the CSS Custom Highlight API, where the browser has it; returns the undo. */
@@ -122,6 +136,7 @@ export function ArticleView({
   onMissing,
   onSelection,
   actions,
+  onOpenFigure,
 }: Props) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -139,6 +154,7 @@ export function ArticleView({
   const report = () => root.current && onSelection?.(selected(root.current));
   // An in-page link must not replace the reader's own url hash (#item=…&page=…).
   const follow = (e: MouseEvent) => {
+    if (openFigure(e.target)) return;
     const link = (e.target as Element).closest?.('a[href^="#"]');
     if (!link || !root.current) return;
     e.preventDefault();
@@ -150,7 +166,18 @@ export function ArticleView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the headings change with the html
   useLayoutEffect(() => {
     setHeadings(Array.from(root.current?.querySelectorAll<HTMLElement>("h2, h3") ?? []));
+    for (const marker of root.current?.querySelectorAll(".ltx_missing_image") ?? []) {
+      marker.setAttribute("role", "button");
+      marker.setAttribute("tabindex", "0");
+      marker.textContent = MISSING_TEXT;
+    }
   }, [html]);
+  const openFigure = (target: EventTarget) => {
+    const marker = (target as Element).closest?.(".ltx_missing_image");
+    const label = marker && figureLabel(marker);
+    if (label) onOpenFigure?.(label);
+    return Boolean(marker);
+  };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce restarts the jump
   useEffect(() => {
@@ -213,6 +240,7 @@ export function ArticleView({
           onClick={follow}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}
+          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && openFigure(e.target)}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by the server
           dangerouslySetInnerHTML={{ __html: html }}
         />

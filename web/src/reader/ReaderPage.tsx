@@ -144,6 +144,12 @@ export function ReaderPage({
   useEffect(() => onReaderViewChange(setView), []);
   // the reading view by default; the PDF when chosen or when the paper has no article
   const reading = view === "lecture" && article.state !== "missing";
+  // a figure arXiv could not convert: the PDF for this session (the setting is left alone)
+  const [pendingFigure, setPendingFigure] = useState<Label | null>(null);
+  const openFigure = useCallback((label: Label) => {
+    setView("pdf");
+    setPendingFigure(label);
+  }, []);
   // a jump waiting for the hidden view would fire when it shows again: drop it
   useEffect(() => {
     if (reading) setTarget(null);
@@ -294,6 +300,11 @@ export function ReaderPage({
     },
     [goTo, itemId, captionsApi, reading],
   );
+  useEffect(() => {
+    if (reading || !pendingFigure) return;
+    setPendingFigure(null);
+    cite(1, undefined, pendingFigure); // the captions put the PDF on the figure's page
+  }, [reading, pendingFigure, cite]);
   const getCaptions = useCallback(() => {
     if (captions.current) return captions.current;
     const asked = captionsApi(itemId);
@@ -400,6 +411,7 @@ export function ReaderPage({
         pageCount={pageCount}
         highlights={highlights}
         onMissing={setArticleMissing}
+        onOpenFigure={openFigure}
         onSelection={setArticleSelection}
         actions={
           <IconButton

@@ -259,3 +259,21 @@ test("an in-page link scrolls to its target and keeps the reader's url hash", ()
   expect(scroll).toHaveBeenCalledTimes(1);
   expect((scroll.mock.contexts[0] as Element).id).toBe("S2.SS1");
 });
+
+test("a picture arXiv could not convert offers to see its figure in the PDF", async () => {
+  const onOpenFigure = vi.fn();
+  render(
+    <ArticleView
+      html={
+        '<figure><span class="ltx_missing_image"></span><figcaption>Figure 3.1: A plot.</figcaption></figure>'
+      }
+      onOpenFigure={onOpenFigure}
+    />,
+  );
+  const marker = screen.getByRole("button", { name: /voir dans le PDF/ });
+  await userEvent.click(marker);
+  expect(onOpenFigure).toHaveBeenCalledWith({ kind: "figure", number: "3.1" });
+  marker.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(onOpenFigure).toHaveBeenCalledTimes(2);
+});

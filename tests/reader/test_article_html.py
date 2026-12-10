@@ -19,7 +19,7 @@ def test_keeps_only_the_article():
     for text in ("Head", "Menu", "Foot"):
         assert text not in article.html
     assert article.title == "T"
-    assert CLEANER_VERSION == 5
+    assert CLEANER_VERSION == 6
 
 
 def test_keeps_structure_and_math():
@@ -129,17 +129,61 @@ def test_unclosed_tags_are_closed():
     assert html == "<p><em>open</em></p>"
 
 
-def test_image_inside_a_drawing_is_kept_alone():
-    # LaTeXML wraps a figure overlaid with TikZ labels in an inline svg: keep the picture only
+def test_drawings_are_rebuilt_from_a_whitelist():
     body = (
-        "<figure><svg viewBox='0 0 4 2'><g><foreignObject>"
-        "<img src='figs/scene.png' alt='Scene' onerror='x()'></foreignObject>"
-        "<path d='M 1 1'/><text>3</text><script>alert(1)</script></g></svg></figure>"
+        "<svg viewBox='0 0 4 2' width='40' height='20'><g transform='translate(1,1)'>"
+        "<path d='M 0 0 L 1 1' stroke='#000' onclick='x()' style='fill:red'/>"
+        "<text x='1' font-size='9'>3</text><script>alert(1)</script></g></svg>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.html == (
+        '<svg viewbox="0 0 4 2" width="40" height="20"><g transform="translate(1,1)">'
+        '<path d="M 0 0 L 1 1" stroke="#000"></path><text x="1" font-size="9">3</text></g></svg>'
+    )
+
+
+def test_boxes_keep_their_html_text_and_pictures():
+    body = (
+        "<svg viewBox='0 0 10 5'><foreignObject width='10' height='5' style='font-size:10pt'>"
+        "<span class='ltx_text app'>Prompt</span><img src='figs/scene.png' alt='Scene'>"
+        "<p onclick='x()'>P</p><rect width='1'/></foreignObject></svg>"
     )
     result = clean_article(page(body), BASE)
     assert result is not None
     assert result.images == ["https://arxiv.org/html/2401.00001v2/figs/scene.png"]
-    assert result.html == '<figure><img src="{{img:0}}" alt="Scene"></figure>'
+    assert result.html == (
+        '<svg viewbox="0 0 10 5"><foreignobject width="10" height="5">'
+        '<span class="ltx_text">Prompt</span><img src="{{img:0}}" alt="Scene"><p>P</p>'
+        "</foreignobject></svg>"
+    )
+
+
+def test_hostile_drawings_are_neutralised():
+    body = (
+        "<svg><a href='javascript:x()'><circle r='1'/></a><image href='https://evil.example.org/x'/>"
+        "<use href='#c'/><animate attributeName='href' to='javascript:x()'/>"
+        "<rect fill='url(https://evil.example.org/x)' clip-path='url(#c1)' stroke='javascript:x'/>"
+        "<foreignObject><svg><script>alert(1)</script></svg>"
+        "<iframe src='x'></iframe></foreignObject>"
+        "</svg>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    for bad in ("javascript", "evil", "<image", "<use", "<animate", "<script", "<iframe", "<a "):
+        assert bad not in result.html
+    assert '<rect clip-path="url(#c1)"></rect>' in result.html
+    assert '<circle r="1"></circle>' in result.html
+
+
+def test_a_picture_arxiv_could_not_convert_becomes_a_marker():
+    body = (
+        "<figure><img src='' class='ltx_graphics ltx_missing ltx_missing_image' alt='x'></figure>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.images == []
+    assert result.html == '<figure><span class="ltx_missing_image"></span></figure>'
 
 
 def test_image_inside_other_dropped_markup_stays_dropped():

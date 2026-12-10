@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 5
+CLEANER_VERSION: int = 6
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -25,9 +25,24 @@ ATTRIBUTES = set(
     " encoding".split()
 )
 DROPPED_TAGS = set(
-    "script style iframe object embed form svg noscript template button"
+    "script style iframe object embed form noscript template button"
     " annotation annotation-xml".split()
 )
+# Drawings (TikZ, pgfplots, boxed text) are inline svg: shapes and text only, never a link, a
+# script, an external image, an animation or a style; a url() may only point inside the drawing.
+SVG_TAGS = set(
+    "svg g path rect circle ellipse line polyline polygon text tspan defs clippath"
+    " lineargradient radialgradient stop foreignobject".split()
+)
+SVG_ATTRIBUTES = set(
+    "id class viewbox preserveaspectratio width height x y x1 y1 x2 y2 cx cy r rx ry d points"
+    " transform fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin"
+    " stroke-dasharray stroke-dashoffset stroke-miterlimit stroke-opacity opacity clip-path"
+    " clip-rule clippathunits font-size font-family font-weight font-style text-anchor"
+    " dominant-baseline offset stop-color stop-opacity gradientunits gradienttransform"
+    " overflow version".split()
+)
+SVG_URL = re.compile(r"url\(#[\w.:-]+\)")
 DROPPED_CLASSES = {"ltx_page_header", "ltx_page_footer", "ltx_role_report", "ltx_dates"}
 PAPER_ID = re.compile(r"/html/(\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v(\d+))?")
 
@@ -57,9 +72,12 @@ class _Cleaner(HTMLParser):
     def _dropping(self) -> bool:
         return any(dropped for _, _, dropped in self.stack)
 
-    def _only_in_drawings(self) -> bool:
-        """Dropped only by svg ancestors: a figure LaTeXML overlaid with TikZ labels."""
-        return all(name == "svg" for name, _, dropped in self.stack if dropped)
+    def _in_drawing(self) -> bool:
+        """Inside an svg, but not in the html of one of its foreignObjects."""
+        for name, _, _ in reversed(self.stack):
+            if name in ("svg", "foreignobject"):
+                return name == "svg"
+        return False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self.done:
@@ -69,15 +87,20 @@ class _Cleaner(HTMLParser):
                 self.found = True
                 self.stack.append((tag, False, False))
             return
-        if tag == "object" and self._only_in_drawings():
-            self._svg_object(attrs)
         classes = set((dict(attrs).get("class") or "").split())
+        if not self._dropping():
+            if tag == "object":
+                self._svg_object(attrs)
+            elif tag == "img" and "ltx_missing_image" in classes:
+                # a picture arXiv could not convert: a marker the reader offers to see in the PDF
+                self.out.append('<span class="ltx_missing_image"></span>')
+                return
         dropped = tag in DROPPED_TAGS or bool(classes & DROPPED_CLASSES)
-        emitted = not dropped and not self._dropping() and tag in ALLOWED_TAGS
-        if tag == "img" and not dropped and self._only_in_drawings():
-            emitted = True  # keep the picture of a drawing, never the drawing itself
+        drawing = self._in_drawing() or tag == "svg"
+        allowed = SVG_TAGS if drawing else ALLOWED_TAGS
+        emitted = not dropped and not self._dropping() and tag in allowed
         if emitted:
-            emitted = self._emit_start(tag, attrs)
+            emitted = self._emit_svg(tag, attrs) if drawing else self._emit_start(tag, attrs)
         if tag not in VOID_TAGS:
             self.stack.append((tag, emitted, dropped))
             if tag == "h1" and emitted and not self.title_done:
@@ -93,8 +116,9 @@ class _Cleaner(HTMLParser):
             kept = [(name, value) for name, value in attrs if name in ("id", "class")]
             self._emit_start("img", [*kept, ("alt", ""), ("src", values["data"])])
 
-    def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
-        kept = [(name, value) for name, value in attrs if name in ATTRIBUTES and value is not None]
+    @staticmethod
+    def _kept(attrs: list[tuple[str, str | None]], allowed: set[str]) -> list[tuple[str, str]]:
+        kept = [(name, value) for name, value in attrs if name in allowed and value is not None]
         # Only LaTeXML classes, so a paper cannot apply the app's own CSS classes.
         kept = [
             (
@@ -105,7 +129,22 @@ class _Cleaner(HTMLParser):
             )
             for name, value in kept
         ]
-        kept = [(name, value) for name, value in kept if value or name != "class"]
+        return [(name, value) for name, value in kept if value or name != "class"]
+
+    def _emit_svg(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
+        def safe(value: str) -> bool:
+            low = value.lower()
+            if "javascript:" in low or "expression(" in low:
+                return False
+            return "url(" not in low or bool(SVG_URL.fullmatch(value.strip()))
+
+        kept = [(name, value) for name, value in self._kept(attrs, SVG_ATTRIBUTES) if safe(value)]
+        rendered = "".join(f' {name}="{escape(value)}"' for name, value in kept)
+        self.out.append(f"<{tag}{rendered}>")
+        return True
+
+    def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
+        kept = self._kept(attrs, ATTRIBUTES)
         if tag == "sup" and "ltx_note_mark" in dict(kept).get("class", "").split():
             kept.append(("tabindex", "0"))  # a tap or Tab opens the footnote bubble
         if tag == "img":

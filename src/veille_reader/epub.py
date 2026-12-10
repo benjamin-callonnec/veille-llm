@@ -56,8 +56,19 @@ class _Xhtml(HTMLParser):
         self.headings: list[tuple[str, list[str]]] = []
         self.in_h2 = False
         self.has_math = False
+        # Inline drawings stay out of the book (Kindle handles svg poorly): only the html of their
+        # foreignObjects (boxed text, pictures) is kept, and it reflows like the rest.
+        self.drawing: list[str] = []
+
+    def _hidden(self) -> bool:
+        return bool(self.drawing) and self.drawing[-1] == "svg"
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in ("svg", "foreignobject"):
+            self.drawing.append(tag)
+            return
+        if self._hidden():
+            return
         values = {name: value or "" for name, value in attrs}
         if tag == "img":
             path = self.image_paths.get(values.get("src", ""))
@@ -82,13 +93,19 @@ class _Xhtml(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in VOID_TAGS:
+        if tag in ("svg", "foreignobject"):
+            if self.drawing:
+                self.drawing.pop()
+            return
+        if tag in VOID_TAGS or self._hidden():
             return
         if tag == "h2":
             self.in_h2 = False
         self.out.append(f"</{tag}>")
 
     def handle_data(self, data: str) -> None:
+        if self._hidden():
+            return
         self.out.append(_xml(data, quote=False))
         if self.in_h2:
             self.headings[-1][1].append(data)

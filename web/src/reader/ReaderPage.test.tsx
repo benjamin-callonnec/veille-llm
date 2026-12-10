@@ -1170,3 +1170,23 @@ test("a failed Kindle send says so", async () => {
   await userEvent.click(screen.getByRole("button", { name: KINDLE }));
   expect(await screen.findByText(/L'envoi a échoué/)).toBeTruthy();
 });
+
+test("a figure arXiv could not convert opens in the PDF, for this session only", async () => {
+  const withMissing = async () =>
+    new Response(
+      JSON.stringify({
+        html: '<figure><span class="ltx_missing_image"></span><figcaption>Figure 1: Plot.</figcaption></figure>',
+        title: "T",
+        version: 1,
+      }),
+      { status: 200 },
+    );
+  setup({
+    article: withMissing,
+    captions: [{ kind: "figure", number: "1", page: 3, rect: [0.1, 0.5, 0.3, 0.02] }],
+  });
+  await userEvent.click(await screen.findByRole("button", { name: /voir dans le PDF/ }));
+  const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
+  await waitFor(() => expect(field.value).toBe("3"));
+  expect(localStorage.getItem("veille-reader-view")).not.toBe("pdf");
+});
