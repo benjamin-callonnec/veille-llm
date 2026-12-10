@@ -239,18 +239,33 @@
   position: absolute;
   z-index: 5;
   margin: 4px 0 0;
-  padding: 4px;
+  padding: 6px;
   list-style: none;
-  max-height: 50vh;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(420px, 80vw);
+  max-height: 60vh;
   overflow: auto;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
 }
-.pdf-outline li button {
+/* :not(.icon-btn) matches the specificity of the shared button rule above, so the border goes */
+.pdf-outline li button:not(.icon-btn) {
+  display: block;
   width: 100%;
-  text-align: left;
+  padding: 6px 10px;
   border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  text-align: left;
+}
+.pdf-outline li button:not(.icon-btn):hover {
+  background: var(--bubble);
 }
 /* The highlights list: quiet, like the chat. Text always in the normal colour on the plain
    background (never on the highlight colour), the colour is a small dot, actions on hover. */
