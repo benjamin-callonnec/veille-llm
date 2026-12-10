@@ -1200,3 +1200,22 @@ test("a figure arXiv could not convert opens in the PDF view", async () => {
   // the setting says PDF, so the gear brings the reading view back
   expect(localStorage.getItem("veille-reader-view")).toBe("pdf");
 });
+
+test("a jump made while the article loads keeps the reader in the PDF", async () => {
+  let answer: (r: Response) => void = () => {};
+  setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
+  await screen.findByText("Text of page 1");
+  await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "Where?{Enter}");
+  await userEvent.click(await screen.findByRole("button", { name: "p.3" }));
+  answer(await anArticle());
+  expect(await screen.findByRole("button", { name: "Basculer sur la vue lecture" })).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("a paper without a PDF says its article is loading", async () => {
+  setup({
+    load: async () => ({ ...item(), has_pdf: false }),
+    article: () => new Promise<Response>(() => {}),
+  });
+  expect(await screen.findByText("Loading the article…")).toBeTruthy();
+});

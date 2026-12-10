@@ -146,8 +146,8 @@ export function ReaderPage({
   // The PDF opens fast, the article may not: the PDF shows meanwhile. A ready article takes over
   // unless the reader has started in the PDF; then it waits for a click, never moving them.
   const [inPdf, setInPdf] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
-  useEffect(() => setInPdf(false), [itemId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper or view starts afresh
+  useEffect(() => setInPdf(false), [itemId, view]);
   const waiting = view === "lecture" && article.state === "loading";
   const reading = view === "lecture" && article.state === "ready" && !inPdf;
   const markInPdf = () => waiting && setInPdf(true);
@@ -274,12 +274,13 @@ export function ReaderPage({
   const pageCount = source?.numPages;
   const goTo = useCallback(
     (p: number, spec: { rects?: Rect[]; quote?: string; label?: string } = {}) => {
+      if (waiting) setInPdf(true); // a place in the PDF: the article must not take it away
       changePage(p);
       const { rects, quote, label } = spec;
       if (reading) setArticleTarget({ quote, label, page: p, pageCount, nonce: Date.now() });
       else if (rects?.length || quote) setTarget({ page: p, rects, quote, nonce: Date.now() });
     },
-    [changePage, reading, pageCount],
+    [changePage, reading, pageCount, waiting],
   );
   // A figure or a table is placed from the structure of the paper, asked for on the first need.
   const captions = useRef<Promise<Caption[]> | null>(null);
@@ -420,7 +421,9 @@ export function ReaderPage({
     </p>
   );
   const paperPane =
-    !reading || !article.article ? (
+    waiting && !item.has_pdf ? (
+      <p className="muted">Loading the article…</p>
+    ) : !reading || !article.article ? (
       <div
         className="pdf-first"
         onWheelCapture={markInPdf}

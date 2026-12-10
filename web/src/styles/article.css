@@ -288,7 +288,7 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 4px 12px;
+  padding: 4px 44px 4px 12px; /* room for the pane's collapse cross */
   border-bottom: 1px solid var(--border);
   background: var(--card);
   color: var(--muted);

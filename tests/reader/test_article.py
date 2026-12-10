@@ -238,3 +238,19 @@ def test_figures_download_together(store):
 
     html = ensure_article(store, "a1", URL, fetch)["html"]
     assert html.count("<img") == 3
+
+
+def test_a_figure_that_fails_once_is_asked_again(store):
+    tries = []
+
+    def fetch(url):
+        if url.endswith("x1.png"):
+            tries.append(url)
+            if len(tries) == 1:
+                raise OSError("429 Too Many Requests")
+            return PNG
+        return page("<img src='https://arxiv.org/html/2401.01234/x1.png'>")
+
+    html = ensure_article(store, "a1", URL, fetch)["html"]
+    assert html.count("<img") == 1
+    assert len(tries) == 2

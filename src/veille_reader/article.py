@@ -16,7 +16,7 @@ from veille_reader.storage import ReaderStore
 RETRY_AFTER = timedelta(days=7)
 _VERSIONED = re.compile(r"v(\d+)$")
 MAX_IMAGE_BYTES_ARTICLE = 10 * 1024 * 1024
-IMAGE_WORKERS = 6  # figures arrive together, without hammering arXiv
+IMAGE_WORKERS = 4  # figures arrive together, without hammering arXiv
 # The cleaner emits `src` first on every kept <img>, and escapes text, so this only matches its own.
 _PLACEHOLDER_IMG = re.compile(r'<img src="\{\{img:(\d+)\}\}"([^>]*)>')
 # matplotlib SVGs open with an XML prolog, a DOCTYPE and a comment before the root element.
@@ -106,6 +106,11 @@ def ensure_article(
             ids = list(
                 pool.map(lambda src: _store_image(store, item_id, src, fetch), article.images)
             )
+        # a refusal under load (429, 503) is often passing: each missing figure is asked once more
+        ids = [
+            image_id or _store_image(store, item_id, src, fetch)
+            for image_id, src in zip(ids, article.images, strict=True)
+        ]
 
         def rewrite(match: re.Match) -> str:
             index = int(match.group(1))
