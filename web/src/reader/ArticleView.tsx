@@ -277,15 +277,22 @@ export function ArticleView({
           </span>
         )}
       </div>
-      <div ref={scroller} className="article-scroll" onScroll={locate}>
+      {/* a click anywhere on the paper, margins too, shows the toolbar (mouse only: Tab reaches
+          the toolbar through :focus-within) */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
+      <div
+        ref={scroller}
+        className="article-scroll"
+        onScroll={locate}
+        onMouseDown={tap.onMouseDown}
+        onClick={tap.onClick}
+        onDoubleClick={tap.onDoubleClick}
+      >
         <article
           ref={root}
           className="article-view"
-          onMouseDown={tap.onMouseDown}
-          onClick={(e) => {
-            follow(e);
-            tap.onClick(e);
-          }}
+          onClick={follow}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}
           onKeyDown={(e) => {

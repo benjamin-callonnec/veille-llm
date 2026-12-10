@@ -314,6 +314,19 @@ test("a click on the paper shows the toolbar, another hides it; links and select
   await userEvent.click(screen.getByText(/Body text/));
   await waitFor(() => expect(bar()).toBe(false));
   await userEvent.dblClick(screen.getByText(/Body text/)); // selects a word: no change
-  await new Promise((r) => setTimeout(r, 300));
+  expect(bar()).toBe(false);
+  // the margins beside the column are paper too (once the word selection is gone)
+  window.getSelection()?.removeAllRanges();
+  await userEvent.click(container.querySelector(".article-scroll") as HTMLElement);
+  expect(bar()).toBe(true);
+});
+
+test("a double-click while text is selected leaves the toolbar alone", async () => {
+  const { container } = render(<ArticleView html="<p>Body text.</p><p>Other words.</p>" />);
+  const bar = () => container.querySelector(".article-toolbar")?.classList.contains("is-shown");
+  const range = document.createRange();
+  range.selectNodeContents(screen.getByText("Other words."));
+  window.getSelection()?.addRange(range);
+  await userEvent.dblClick(screen.getByText("Body text."));
   expect(bar()).toBe(false);
 });
