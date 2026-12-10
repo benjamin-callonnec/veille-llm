@@ -136,6 +136,7 @@ test("highlights are painted one Highlight per colour, and the unplaced ones are
     const onMissing = vi.fn();
     const hl = (id: number, color: string, text: string) => ({
       id,
+      page: null,
       color,
       text,
       prefix: null,
@@ -182,12 +183,50 @@ test("a highlight with context is painted on the right occurrence", () => {
       <ArticleView
         html="<p>First the model is small.</p><p>Then the model is large.</p>"
         highlights={[
-          { id: 1, color: "red", text: "the model is", prefix: "Then ", suffix: " large" },
+          {
+            id: 1,
+            page: null,
+            color: "red",
+            text: "the model is",
+            prefix: "Then ",
+            suffix: " large",
+          },
         ]}
       />,
     );
     const [range] = registry.get("hl-red")?.ranges ?? [];
     expect(range?.startContainer).toBe(container.querySelectorAll("p")[1]?.firstChild);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("an old highlight found twice is painted where its page sits in the article", () => {
+  const registry = new Map<string, { ranges: Range[] }>();
+  vi.stubGlobal("CSS", { highlights: registry });
+  vi.stubGlobal(
+    "Highlight",
+    class {
+      ranges: Range[];
+      constructor(...ranges: Range[]) {
+        this.ranges = ranges;
+      }
+    },
+  );
+  try {
+    const filler = "<p>Filler text that only takes room in the article.</p>".repeat(8);
+    const { container } = render(
+      <ArticleView
+        html={`<p>the model is small</p>${filler}<p>the model is small</p>`}
+        pageCount={10}
+        highlights={[
+          { id: 1, page: 9, color: "red", text: "the model is small", prefix: null, suffix: null },
+        ]}
+      />,
+    );
+    const [range] = registry.get("hl-red")?.ranges ?? [];
+    const paragraphs = container.querySelectorAll("p");
+    expect(range?.startContainer).toBe(paragraphs[paragraphs.length - 1]?.firstChild);
   } finally {
     vi.unstubAllGlobals();
   }

@@ -1019,6 +1019,9 @@ test("in the reading view, a selection is highlighted with its text and context"
     suffix: " a large language model on tex",
   });
   expect(await screen.findByRole("button", { name: "Highlights (1)" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Highlights (1)" }));
+  expect(screen.getByRole("button", { name: /train/ })).toBeTruthy();
+  expect(screen.queryByText("introuvable dans cette vue")).toBeNull();
 });
 
 test("in the reading view, a highlight not found in the article is marked, not dropped", async () => {
@@ -1054,4 +1057,62 @@ test("in the reading view, asking about a selection quotes it and highlights it"
   );
   await waitFor(() => expect(chatSent).toEqual([{ kind: "text", text: "> train\n\nWhy?" }]));
   expect(api.add).toHaveBeenCalledWith("a1", expect.objectContaining({ color: "yellow" }));
+});
+
+test("in the reading view, a highlight row jumps to the occurrence it is painted on", async () => {
+  const scrollTo = articleScroll();
+  const twice = async () =>
+    new Response(
+      JSON.stringify({
+        html: "<p>first: token mixing here</p><p>second: token mixing here</p>",
+        title: "T",
+        version: "v",
+      }),
+      { status: 200 },
+    );
+  setup({
+    article: twice,
+    highlights: [
+      {
+        id: 1,
+        page: null,
+        color: "yellow",
+        text: "token mixing",
+        rects: null,
+        prefix: "second: ",
+        suffix: " here",
+        created_at: "x",
+      },
+    ],
+  });
+  const second = await screen.findByText(/second: token/);
+  const tops = new Map<Node, number>([[second.firstChild as Node, 900]]);
+  Range.prototype.getBoundingClientRect = function (this: Range) {
+    return { top: tops.get(this.startContainer) ?? 100 } as DOMRect;
+  };
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  await userEvent.click(screen.getByRole("button", { name: /token mixing/ }));
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(scrollTo.mock.calls[0]?.[0].top).toBeGreaterThan(500);
+});
+
+test("asking from the reading view clips the passage, never the question", async () => {
+  articleScroll();
+  const { chatSent } = setup({ article: richArticle });
+  await screen.findByRole("textbox", { name: "Message" });
+  const p = (await screen.findByText(/We train a large/)) as HTMLElement;
+  (p.firstChild as Text).data = `We ${"x".repeat(4000)} train a large `;
+  const range = document.createRange();
+  range.selectNodeContents(p);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.mouseUp(p);
+  const question = "q".repeat(5000);
+  const box = await screen.findByPlaceholderText("Ask about this passage…");
+  fireEvent.change(box, { target: { value: question } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(chatSent).toHaveLength(1));
+  const sent = chatSent[0] as { text: string };
+  expect(sent.text.length).toBeLessThanOrEqual(8000);
+  expect(sent.text.endsWith(`\n\n${question}`)).toBe(true);
 });

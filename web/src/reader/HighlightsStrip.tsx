@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { Icon, IconButton } from "../components/Icon";
-import type { Rect } from "./lib/quote";
 import type { Highlight } from "./useHighlights";
 
 interface Props {
   highlights: Highlight[];
   /** The ids the view shown cannot place: listed all the same, and marked. */
   missing: Set<number>;
-  onGo(page: number | null, rects: Rect[] | null, text: string): void;
+  onGo(highlight: Highlight): void;
   onRemove(id: number): void;
 }
 
@@ -55,11 +54,7 @@ export function HighlightsStrip({ highlights, missing, onGo, onRemove }: Props) 
             {shown.map((h) => (
               <li key={h.id}>
                 <span className={`hl-dot hl-${h.color}`} aria-hidden="true" />
-                <button
-                  type="button"
-                  className="hl-row-text"
-                  onClick={() => onGo(h.page, h.rects, h.text)}
-                >
+                <button type="button" className="hl-row-text" onClick={() => onGo(h)}>
                   {h.page !== null && <span className="hl-page">p.{h.page}</span>}
                   <span className="hl-quote">{h.text}</span>
                   {missing.has(h.id) && (

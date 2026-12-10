@@ -36,7 +36,7 @@ test("lists highlights, filters by colour, jumps and deletes", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Show green" }));
   expect(screen.queryByText("first")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: /p\.3/ }));
-  expect(onGo).toHaveBeenCalledWith(3, [], "<i>second</i>");
+  expect(onGo).toHaveBeenCalledWith(list[1]);
   await userEvent.click(screen.getByRole("button", { name: "Delete highlight" }));
   expect(onRemove).toHaveBeenCalledWith(2);
 });
@@ -114,7 +114,7 @@ test("a row goes back to the exact place: the page, the stored rects and the tex
   );
   await userEvent.click(toggle(1));
   await userEvent.click(screen.getByRole("button", { name: /placed/ }));
-  expect(onGo).toHaveBeenCalledWith(2, rects, "placed");
+  expect(onGo).toHaveBeenCalledWith(expect.objectContaining({ page: 2, rects, text: "placed" }));
 });
 
 test("rows that cannot be placed in this view say so, and a row without page shows none", async () => {

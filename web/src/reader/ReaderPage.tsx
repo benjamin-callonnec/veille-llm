@@ -13,7 +13,7 @@ import { useChat } from "./chat/useChat";
 import { HighlightsStrip } from "./HighlightsStrip";
 import { parseHash, writeHash } from "./lib/anchor";
 import type { Rect } from "./lib/quote";
-import type { ArticleTarget } from "./lib/textRange";
+import { type ArticleTarget, nearOf } from "./lib/textRange";
 import { PaneLayout } from "./PaneLayout";
 import { PdfViewer, type Selection, type Target } from "./PdfViewer";
 import { openPdf } from "./pdf/pdfjsSource";
@@ -21,7 +21,7 @@ import { PdfOpenError, type PdfSource } from "./pdf/source";
 import { SelectionBox } from "./SelectionBox";
 import { type Caption, fetchCaptions, findCaption } from "./structureApi";
 import { type ArticleApi, useArticle } from "./useArticle";
-import { type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
+import { type Highlight, type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
 import { FileViewer } from "./viewer/FileViewer";
 import { listReports, type ReportMeta } from "./viewer/reportsApi";
 import { useReports } from "./viewer/useReports";
@@ -45,6 +45,12 @@ const MAX_QUOTE_TEXT = 5000;
 const MAX_QUOTE_RECTS = 200;
 const MAX_HIGHLIGHT_TEXT = 5000;
 const clip = (text: string) => text.slice(0, MAX_HIGHLIGHT_TEXT);
+const MAX_MESSAGE = 8000; // the server's cap on a chat message
+/** A question about a passage as one message: the passage is clipped to fit, never the question. */
+const quoted = (passage: string, question: string) => {
+  const room = Math.max(0, MAX_MESSAGE - question.length - "> \n\n".length);
+  return `> ${passage.slice(0, room)}\n\n${question}`;
+};
 
 async function fetchHealth(): Promise<{ model?: string }> {
   const response = await fetch("/api/health");
@@ -272,13 +278,26 @@ export function ReaderPage({
     (p: number, rects?: Rect[], text?: string) => goTo(p, { rects, quote: text }),
     [goTo],
   );
-  // a highlight made in the reading view has no rects, and no page when the PDF text lacked it
+  // A highlight row lands where the highlight is painted: in the reading view by its text, its
+  // context and its page; in the PDF by its rects, else its text on its page.
   const goToHighlight = useCallback(
-    (p: number | null, rects: Rect[] | null, text: string) => {
-      if (p !== null) goTo(p, { rects: rects ?? undefined, quote: text });
-      else if (reading) setArticleTarget({ quote: text, nonce: Date.now() });
+    (h: Highlight) => {
+      if (!reading) {
+        if (h.page !== null) goTo(h.page, { rects: h.rects ?? undefined, quote: h.text });
+        return;
+      }
+      if (h.page !== null) changePage(h.page);
+      setArticleTarget({
+        quote: h.text,
+        prefix: h.prefix ?? undefined,
+        suffix: h.suffix ?? undefined,
+        near: nearOf(h.page, pageCount),
+        page: h.page ?? undefined,
+        pageCount,
+        nonce: Date.now(),
+      });
     },
-    [goTo, reading],
+    [goTo, changePage, reading, pageCount],
   );
   // the PDF view places a highlight by its rects, else by its text on its page
   const missing = useMemo(
@@ -345,6 +364,7 @@ export function ReaderPage({
         html={article.article.html}
         target={articleTarget ?? undefined}
         onTargetDone={() => setArticleTarget(null)}
+        pageCount={pageCount}
         highlights={highlights}
         onMissing={setArticleMissing}
         onSelection={setArticleSelection}
@@ -470,7 +490,7 @@ export function ReaderPage({
             const { text, prefix, suffix } = articleSelection;
             void add({ color: "yellow", text: clip(text), prefix, suffix });
             // shortcut: the article has no PDF page, so the passage goes as a quoted message
-            void chat.send({ kind: "text", text: `> ${clip(text)}\n\n${question}` });
+            void chat.send({ kind: "text", text: quoted(text, question) });
             closeBox();
           }}
           onHighlight={(color) => {

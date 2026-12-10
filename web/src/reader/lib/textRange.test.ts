@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { findLabel, findText } from "./textRange";
+import { findIn, findLabel, findText, flattenText, nearOf } from "./textRange";
 
 const root = (html: string) => {
   const el = document.createElement("article");
@@ -62,4 +62,42 @@ test("a figure with subfigures is found by its own caption, not a panel's", () =
       "<figcaption>Figure 2: Both panels.</figcaption></figure>",
   );
   expect(findLabel(el, "figure 2")?.id).toBe("f2");
+});
+
+test("without context, a position hint picks the closest of several matches", () => {
+  const el = root("<p>token mixing early</p><p>filler text in between</p><p>token mixing late</p>");
+  expect(findText(el, "token mixing", { near: 0.95 })?.startContainer.parentElement).toBe(
+    el.querySelectorAll("p")[2],
+  );
+  expect(findText(el, "token mixing", { near: 0.05 })?.startContainer.parentElement).toBe(
+    el.querySelector("p"),
+  );
+});
+
+test("context decides before the position hint", () => {
+  const el = root("<p>first: token mixing</p><p>second: token mixing</p>");
+  const range = findText(el, "token mixing", { prefix: "first:", near: 0.99 });
+  expect(range?.startContainer.parentElement).toBe(el.querySelector("p"));
+});
+
+test("a short quote is found with its context, never alone", () => {
+  const el = root("<p>We train a model, then we train it more.</p>");
+  const range = findText(el, "train", { prefix: "then we ", suffix: " it more" });
+  expect(range?.toString()).toBe("train");
+  expect(range?.startOffset).toBe("We train a model, then we ".length);
+  expect(findText(el, "train")).toBeNull();
+  expect(findText(el, "train", { prefix: "nowhere ", suffix: " at all" })).toBeNull();
+});
+
+test("one flattened text serves many searches", () => {
+  const el = root("<p>alpha beta gamma delta</p>");
+  const flat = flattenText(el);
+  expect(findIn(flat, "alpha beta")?.toString()).toBe("alpha beta");
+  expect(findIn(flat, "gamma delta")?.toString()).toBe("gamma delta");
+});
+
+test("a page hint is the middle of the page's share of the document", () => {
+  expect(nearOf(9, 10)).toBe(0.85);
+  expect(nearOf(null, 10)).toBeUndefined();
+  expect(nearOf(3, undefined)).toBeUndefined();
 });

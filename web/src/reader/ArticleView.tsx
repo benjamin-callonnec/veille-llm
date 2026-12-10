@@ -1,11 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FLASH_MS } from "./lib/goto";
-import { type ArticleTarget, findLabel, findText } from "./lib/textRange";
+import {
+  type ArticleTarget,
+  findIn,
+  findLabel,
+  findText,
+  flattenText,
+  nearOf,
+} from "./lib/textRange";
 import { OutlineMenu } from "./OutlineMenu";
 
 /** A highlight as the reading view places it: by its text, and its context when it has one. */
 export type ArticleHighlight = {
   id: number;
+  /** The PDF page, a position hint when the text is found more than once. */
+  page: number | null;
   color: string;
   text: string;
   prefix: string | null;
@@ -29,6 +38,8 @@ interface Props {
   /** Where to go: scroll to it and flash it for a moment; a new nonce restarts it. */
   target?: ArticleTarget;
   onTargetDone?(): void;
+  /** The page count of the PDF, to place a highlight by its page when its text repeats. */
+  pageCount?: number;
   highlights?: ArticleHighlight[];
   /** The ids of the highlights not found in the article (never moved or dropped for that). */
   onMissing?(ids: number[]): void;
@@ -44,11 +55,20 @@ function flash(range: Range): () => void {
 
 /** Paints the highlights, one CSS highlight per colour where the browser has the API; returns the
  * ids it could not place and the undo. */
-function paint(root: HTMLElement, highlights: ArticleHighlight[]): [number[], () => void] {
+function paint(
+  root: HTMLElement,
+  highlights: ArticleHighlight[],
+  pageCount: number | undefined,
+): [number[], () => void] {
   const missing: number[] = [];
   const ranges = new Map<string, Range[]>();
+  const text = flattenText(root);
   for (const h of highlights) {
-    const range = findText(root, h.text, { prefix: h.prefix ?? "", suffix: h.suffix ?? "" });
+    const range = findIn(text, h.text, {
+      prefix: h.prefix ?? "",
+      suffix: h.suffix ?? "",
+      near: nearOf(h.page, pageCount),
+    });
     if (range) ranges.set(h.color, [...(ranges.get(h.color) ?? []), range]);
     else missing.push(h.id);
   }
@@ -87,6 +107,7 @@ export function ArticleView({
   html,
   target,
   onTargetDone,
+  pageCount,
   highlights,
   onMissing,
   onSelection,
@@ -100,10 +121,10 @@ export function ArticleView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the ranges change with the html
   useEffect(() => {
     if (!root.current || !highlights) return;
-    const [missing, undo] = paint(root.current, highlights);
+    const [missing, undo] = paint(root.current, highlights, pageCount);
     missed.current?.(missing);
     return undo;
-  }, [highlights, html]);
+  }, [highlights, html, pageCount]);
   const report = () => root.current && onSelection?.(selected(root.current));
   const [approx, setApprox] = useState(false);
   const [headings, setHeadings] = useState<HTMLElement[]>([]);
@@ -117,7 +138,8 @@ export function ArticleView({
     const el = root.current;
     const box = scroller.current;
     if (!target || !el || !box) return;
-    let range = target.quote ? findText(el, target.quote) : null;
+    const { quote, prefix, suffix, near } = target;
+    let range = quote ? findText(el, quote, { prefix, suffix, near }) : null;
     const figure = !range && target.label ? findLabel(el, target.label) : null;
     if (figure) {
       range = document.createRange();
