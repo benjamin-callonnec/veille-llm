@@ -225,6 +225,12 @@ def test_highlight_page_unknown_stays_null(client, tmp_path):
     assert no_text["page"] is None
 
 
+def test_short_highlight_gets_no_page(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text("a1", ["We train a model."], [])
+    row = client.post("/api/items/a1/highlights", json={"color": "red", "text": "train"}).json()
+    assert row["page"] is None
+
+
 def test_highlights_unknown_item_is_404(client):
     assert client.get("/api/items/nope/highlights").status_code == 404
     assert client.post("/api/items/nope/highlights", json=HL).status_code == 404

@@ -18,7 +18,7 @@ from veille_reader import events
 from veille_reader.article import ArticleError, ensure_article
 from veille_reader.asking import ASK_TIMEOUT, MAX_REPLY, AskBroker
 from veille_reader.chat import stream_turn
-from veille_reader.citations import normalise
+from veille_reader.citations import MIN_QUOTE_CHARS, normalise
 from veille_reader.compaction import Summarizer
 from veille_reader.events import AgentRunner
 from veille_reader.images import IMAGE_ID, ImageError, decode_images
@@ -159,7 +159,7 @@ class HighlightIn(BaseModel):
 def _page_of(pages: list[str], text: str) -> int | None:
     """The first PDF page (1-based) whose text holds the passage, layout and punctuation aside."""
     needle = normalise(text)
-    if not needle:
+    if len(needle) < MIN_QUOTE_CHARS:  # a short passage proves no page
         return None
     return next((n for n, page in enumerate(pages, 1) if needle in normalise(page)), None)
 
