@@ -1121,19 +1121,16 @@ test("asking from the reading view clips the passage, never the question", async
 
 const KINDLE = "Envoyer à ma Kindle";
 
-test("the Kindle button waits for the article and is off when there is none", async () => {
+test("the Kindle button sits in the reading view's toolbar, never without an article", async () => {
   setup();
-  const button = await screen.findByRole("button", { name: KINDLE });
   await waitFor(() => expect(screen.getByText("Text of page 1")).toBeTruthy());
-  expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(button.getAttribute("title")).toBe("Pas de version HTML pour ce papier");
-});
-
-test("the Kindle button says the article is loading", async () => {
-  setup({ article: () => new Promise<Response>(() => {}) });
-  const button = await screen.findByRole("button", { name: KINDLE });
-  expect((button as HTMLButtonElement).disabled).toBe(true);
-  expect(button.getAttribute("title")).toBe("Article en cours de chargement");
+  expect(screen.queryByRole("button", { name: KINDLE })).toBeNull();
+  cleanup();
+  setup({ article: anArticle });
+  await screen.findByText("Article body.");
+  const button = screen.getByRole("button", { name: KINDLE });
+  expect(button.closest(".article-toolbar")).not.toBeNull();
+  expect(button.textContent).toBe(""); // an icon only
 });
 
 test("sending to the Kindle disables the button, then confirms", async () => {

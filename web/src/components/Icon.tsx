@@ -33,7 +33,8 @@ export type IconName =
   | "report"
   | "expand"
   | "external"
-  | "minus";
+  | "minus"
+  | "ereader";
 
 /** One line style for every icon of the app: 24px grid, round caps, drawn in the current colour. */
 const SHAPES: Record<IconName, ReactNode> = {
@@ -103,6 +104,12 @@ const SHAPES: Record<IconName, ReactNode> = {
   ),
   edit: <path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" />,
   download: <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />,
+  ereader: (
+    <>
+      <rect x="6" y="3" width="12" height="18" rx="2.5" />
+      <path d="M9 7.5h6M9 10.5h6M9 13.5h4" />
+    </>
+  ),
   trash: <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   search: (

@@ -1,4 +1,12 @@
-import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { FLASH_MS } from "./lib/goto";
 import {
   type ArticleTarget,
@@ -44,6 +52,8 @@ interface Props {
   /** The ids of the highlights not found in the article (never moved or dropped for that). */
   onMissing?(ids: number[]): void;
   onSelection?(selection: ArticleSelection | null): void;
+  /** Buttons shown in the toolbar, after the outline. */
+  actions?: ReactNode;
 }
 
 /** Flashes a range with the CSS Custom Highlight API, where the browser has it; returns the undo. */
@@ -111,6 +121,7 @@ export function ArticleView({
   highlights,
   onMissing,
   onSelection,
+  actions,
 }: Props) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -188,6 +199,7 @@ export function ArticleView({
     <div className="article-pane">
       <div className="article-toolbar">
         <OutlineMenu source={outline} onGo={(i) => headings[i]?.scrollIntoView?.()} />
+        {actions}
         {approx && (
           <span role="status" className="article-hint muted">
             Position approchée

@@ -21,6 +21,7 @@ const NAMES: IconName[] = [
   "search",
   "outline",
   "settings",
+  "ereader",
 ];
 
 test.each(NAMES)("the %s icon is a decorative svg drawn in the current colour", (name) => {

@@ -20,7 +20,7 @@ import { openPdf } from "./pdf/pdfjsSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
 import { SelectionBox } from "./SelectionBox";
 import { type Caption, fetchCaptions, findCaption } from "./structureApi";
-import { type ArticleApi, type ArticleState, useArticle } from "./useArticle";
+import { type ArticleApi, useArticle } from "./useArticle";
 import { type Highlight, type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
 import { FileViewer } from "./viewer/FileViewer";
 import { listReports, type ReportMeta } from "./viewer/reportsApi";
@@ -44,12 +44,6 @@ export async function loadItem(id: string): Promise<ReaderItem> {
 const MAX_QUOTE_TEXT = 5000;
 const MAX_QUOTE_RECTS = 200;
 const MAX_HIGHLIGHT_TEXT = 5000;
-/** Why the Kindle button is off, by article state. */
-const KINDLE_UNAVAILABLE: Record<ArticleState["state"], string | undefined> = {
-  loading: "Article en cours de chargement",
-  missing: "Pas de version HTML pour ce papier",
-  ready: undefined,
-};
 const clip = (text: string) => text.slice(0, MAX_HIGHLIGHT_TEXT);
 const MAX_MESSAGE = 8000; // the server's cap on a chat message
 /** A question about a passage as one message: the passage is clipped to fit, never the question. */
@@ -407,6 +401,14 @@ export function ReaderPage({
         highlights={highlights}
         onMissing={setArticleMissing}
         onSelection={setArticleSelection}
+        actions={
+          <IconButton
+            icon="ereader"
+            label="Envoyer à ma Kindle"
+            disabled={sendingKindle}
+            onClick={sendToKindle}
+          />
+        }
       />
       {strip}
     </>
@@ -426,14 +428,6 @@ export function ReaderPage({
             pressed={favorite}
             onClick={() => toggleFavorite.current()}
           />
-          <button
-            type="button"
-            disabled={sendingKindle || article.state !== "ready"}
-            title={KINDLE_UNAVAILABLE[article.state]}
-            onClick={sendToKindle}
-          >
-            Envoyer à ma Kindle
-          </button>
         </div>
         <p className="hook">
           <strong>{item.hook}</strong>

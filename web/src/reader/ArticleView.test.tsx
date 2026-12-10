@@ -27,6 +27,23 @@ test("the outline lists the h2 and h3 headings and scrolls to one", async () => 
   expect((scroll.mock.contexts[0] as Element).id).toBe("S1.SS1");
 });
 
+test("the outline closes on a click outside it or on Escape", async () => {
+  render(<ArticleView html={html} />);
+  const toggle = await screen.findByRole("button", { name: "Outline" });
+  await userEvent.click(toggle);
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  await userEvent.click(screen.getByText("Body text."));
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  await userEvent.click(toggle);
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+});
+
+test("the toolbar shows the actions it is given", () => {
+  render(<ArticleView html={html} actions={<button type="button">Act</button>} />);
+  expect(screen.getByRole("button", { name: "Act" })).toBeTruthy();
+});
+
 test("no outline without headings", () => {
   render(<ArticleView html="<p>Only text.</p>" />);
   expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
