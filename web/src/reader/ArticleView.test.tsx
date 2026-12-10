@@ -259,3 +259,28 @@ test("an in-page link scrolls to its target and keeps the reader's url hash", ()
   expect(scroll).toHaveBeenCalledTimes(1);
   expect((scroll.mock.contexts[0] as Element).id).toBe("S2.SS1");
 });
+
+test("a picture arXiv could not convert offers to see its figure in the PDF", async () => {
+  const onOpenFigure = vi.fn();
+  const html =
+    '<figure><figure class="ltx_figure_panel"><span class="ltx_missing_image"></span>' +
+    "<figcaption>(a)</figcaption></figure><figcaption>Figure A.2: A plot.</figcaption></figure>";
+  render(<ArticleView html={html} onOpenFigure={onOpenFigure} />);
+  const marker = screen.getByRole("button", { name: /voir dans le PDF/ });
+  expect(marker.textContent).toBe(""); // the label is CSS, never text of the article
+  await userEvent.click(marker);
+  expect(onOpenFigure).toHaveBeenCalledWith({ kind: "figure", number: "A.2" }, 0);
+  marker.focus();
+  await userEvent.keyboard(" ");
+  expect(onOpenFigure).toHaveBeenCalledTimes(2);
+});
+
+test("a marker without a caption still opens the PDF; without a handler it is no button", async () => {
+  const onOpenFigure = vi.fn();
+  const html = '<p>x</p><span class="ltx_missing_image"></span>';
+  const { rerender } = render(<ArticleView html={html} onOpenFigure={onOpenFigure} />);
+  await userEvent.click(screen.getByRole("button", { name: /voir dans le PDF/ }));
+  expect(onOpenFigure).toHaveBeenCalledWith(null, 0);
+  rerender(<ArticleView html={`${html} `} />);
+  expect(screen.queryByRole("button", { name: /voir dans le PDF/ })).toBeNull();
+});

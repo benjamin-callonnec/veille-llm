@@ -195,3 +195,17 @@ def test_epub_for_without_article(store):
     with pytest.raises(EpubError) as marked:
         epub_for(store, "a1", "1")
     assert marked.value.reason == "no_html"
+
+
+def test_drawings_leave_only_the_html_of_their_boxes():
+    html = (
+        '<p>Before</p><svg viewbox="0 0 4 2"><g><path d="M 0 0"></path><text x="1">3</text>'
+        '<foreignobject width="4" height="2"><span class="ltx_text">Prompt text</span>'
+        "</foreignobject></g></svg><p>After</p>"
+    )
+    zf = book(build_epub(identifier="1", title="T", html=html, images={}))
+    body = zf.read("OEBPS/article.xhtml").decode()
+    ET.fromstring(body)
+    assert '<p>Before</p><span class="ltx_text">Prompt text</span><p>After</p>' in body
+    for gone in ("<svg", "<path", "<text", "foreignobject", ">3<"):
+        assert gone not in body
