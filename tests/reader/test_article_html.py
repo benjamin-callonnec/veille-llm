@@ -19,7 +19,7 @@ def test_keeps_only_the_article():
     for text in ("Head", "Menu", "Foot"):
         assert text not in article.html
     assert article.title == "T"
-    assert CLEANER_VERSION == 2
+    assert CLEANER_VERSION == 3
 
 
 def test_keeps_structure_and_math():
@@ -127,3 +127,24 @@ def test_no_article_is_none():
 def test_unclosed_tags_are_closed():
     html = clean_article("<article><p><em>open", BASE).html
     assert html == "<p><em>open</em></p>"
+
+
+def test_image_inside_a_drawing_is_kept_alone():
+    # LaTeXML wraps a figure overlaid with TikZ labels in an inline svg: keep the picture only
+    body = (
+        "<figure><svg viewBox='0 0 4 2'><g><foreignObject>"
+        "<img src='figs/scene.png' alt='Scene' onerror='x()'></foreignObject>"
+        "<path d='M 1 1'/><text>3</text><script>alert(1)</script></g></svg></figure>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.images == ["https://arxiv.org/html/2401.00001v2/figs/scene.png"]
+    assert result.html == '<figure><img src="{{img:0}}" alt="Scene"></figure>'
+
+
+def test_image_inside_other_dropped_markup_stays_dropped():
+    body = "<noscript><img src='a.png'></noscript><svg><noscript><img src='b.png'></noscript></svg>"
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.images == []
+    assert "<img" not in result.html
