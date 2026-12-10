@@ -77,6 +77,7 @@ def test_opf_manifest_lists_every_file(epub):
     assert items["article.xhtml"].get("media-type") == "application/xhtml+xml"
     assert items["nav.xhtml"].get("properties") == "nav"
     assert items["style.css"].get("media-type") == "text/css"
+    assert items["article.xhtml"].get("properties") == "mathml"
     for href in items:
         assert f"OEBPS/{href}" in epub.namelist()
     spine = [ref.get("idref") for ref in opf(epub).iter(f"{OPF}itemref")]
@@ -103,6 +104,59 @@ def test_nav_lists_h2_headings(epub):
     for _, href in links:
         page, anchor = href.split("#")
         assert page == "article.xhtml" and anchor in ids
+
+
+def test_no_math_no_mathml_property():
+    zf = book(build_epub(identifier="1", title="T", html="<p>x</p>", images={}))
+    items = {i.get("href"): i for i in opf(zf).iter(f"{OPF}item")}
+    assert items["article.xhtml"].get("properties") is None
+
+
+def test_xhtml_root_has_language(epub):
+    root = ET.fromstring(epub.read("OEBPS/article.xhtml"))
+    assert root.get("{http://www.w3.org/XML/1998/namespace}lang") == "en"
+    assert root.get("lang") == "en"
+
+
+def test_webp_is_left_out():
+    url = f"/api/items/a1/images/{PNG_ID}"
+    html = f'<p>x<img src="{url}"></p>'
+    zf = book(build_epub(identifier="1", title="T", html=html, images={url: (PNG, "image/webp")}))
+    assert b"<img" not in zf.read("OEBPS/article.xhtml")
+    assert not [n for n in zf.namelist() if n.startswith("OEBPS/images/")]
+    assert "image/webp" not in zf.read("OEBPS/content.opf").decode()
+
+
+def test_control_characters_are_stripped():
+    html = '<p class="a\x0cb">form\x0cfeed\x01</p>'
+    zf = book(build_epub(identifier="1", title="T\x0b", html=html, images={}))
+    paragraph = ET.fromstring(zf.read("OEBPS/article.xhtml")).find(f".//{XHTML}p")
+    assert paragraph.text == "formfeed"
+    assert paragraph.get("class") == "ab"
+    ET.fromstring(zf.read("OEBPS/nav.xhtml"))
+    ET.fromstring(zf.read("OEBPS/content.opf"))
+
+
+def nav_links(zf: zipfile.ZipFile) -> list[tuple[str, str]]:
+    nav = ET.fromstring(zf.read("OEBPS/nav.xhtml"))
+    return [(a.text, a.get("href")) for a in nav.iter(f"{XHTML}a")]
+
+
+def test_h2_ids_kept_or_generated():
+    html = '<h2 id="S1.T">Kept</h2><h2 id="">Empty id</h2><h2></h2>'
+    zf = book(build_epub(identifier="1", title="T", html=html, images={}))
+    ids = [h.get("id") for h in ET.fromstring(zf.read("OEBPS/article.xhtml")).iter(f"{XHTML}h2")]
+    assert ids == ["S1.T", "nav-2", "nav-3"]
+    assert nav_links(zf) == [
+        ("Kept", "article.xhtml#S1.T"),
+        ("Empty id", "article.xhtml#nav-2"),
+        ("Section 3", "article.xhtml#nav-3"),
+    ]
+
+
+def test_nav_without_h2_lists_the_title():
+    zf = book(build_epub(identifier="1", title="Only", html="<p>x</p>", images={}))
+    assert nav_links(zf) == [("Only", "article.xhtml")]
 
 
 def test_unknown_image_is_dropped():
