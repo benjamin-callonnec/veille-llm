@@ -1,6 +1,7 @@
 """Send the EPUB of a paper to the author's Kindle by e-mail (Amazon "Send to Kindle")."""
 
 import logging
+import re
 import smtplib
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, nullcontext
@@ -28,11 +29,18 @@ def missing_keys(env: Mapping[str, str]) -> list[str]:
     return [name for name in KINDLE_KEYS if not env.get(name)]
 
 
-def kindle_message(epub: bytes, filename: str, sender: str, to: str) -> EmailMessage:
+def _file_name(title: str) -> str:
+    """The title without the characters a file name cannot hold, at most 120 characters."""
+    return " ".join(re.sub(r'[\\/:*?"<>|]+', " ", title).split())[:120].strip()
+
+
+def kindle_message(
+    epub: bytes, filename: str, sender: str, to: str, subject: str | None = None
+) -> EmailMessage:
     message = EmailMessage()
     message["From"] = sender
     message["To"] = to
-    message["Subject"] = filename
+    message["Subject"] = subject or filename
     message.add_attachment(epub, maintype="application", subtype="epub+zip", filename=filename)
     return message
 
@@ -55,9 +63,13 @@ def send_to_kindle(
         epub = epub_for(store, item_id, identifier)
     except EpubError as exc:
         raise KindleError(exc.reason) from None
-    filename = identifier.replace("/", "_") + ".epub"  # old-style ids: hep-th/0101001
+    # the Kindle lists a mailed document by its file name or the subject: the paper's title
+    title = ((store.article(item_id) or {}).get("title") or "").strip()
+    filename = (_file_name(title) or identifier.replace("/", "_")) + ".epub"  # hep-th/0101001
     try:
-        message = kindle_message(epub, filename, config.user, env["KINDLE_TO"])
+        message = kindle_message(
+            epub, filename, config.user, env["KINDLE_TO"], subject=title or identifier
+        )
         mailer = mailer_factory(config)
         managed = mailer if isinstance(mailer, AbstractContextManager) else nullcontext(mailer)
         with managed:
