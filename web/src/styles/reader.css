@@ -9,9 +9,8 @@
 }
 .reader-title {
   display: flex;
-  align-items: center;
+  align-items: flex-start; /* the title's line starts at the header's top, like on every page */
   gap: 8px;
-  min-height: 32px; /* the logo's box: see header.page-head */
 }
 .reader-head .hook {
   margin: 2px 0 0;

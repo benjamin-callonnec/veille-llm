@@ -2,8 +2,9 @@
    the settings gear floats. */
 .home-logo {
   position: absolute;
-  /* the same 32px box as the title line, from the same top (the header's padding): centred */
-  top: 16px;
+  /* its top on the top of the title's capitals: 16px of header padding + ~6px from the line's
+     top to the cap height (half-leading + ascent - cap height of the 1.05rem system font) */
+  top: 22px;
   left: 16px;
   z-index: 5;
   display: inline-flex;
@@ -126,15 +127,12 @@
 header.page-head {
   max-width: none;
   margin: 0 -16px;
-  /* the title line is a 32px box from the top padding, like the logo: centred on it */
+  /* the title line starts at the top padding; the logo's top sits on its capitals (.home-logo) */
   padding: 16px 16px 8px 64px;
-  min-height: 48px;
+  min-height: 62px; /* the logo, 22px down and 32px tall, plus the bottom padding */
   border-bottom: 1px solid var(--border);
 }
 header.page-head h1 {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
   margin: 0;
   font-size: 1.05rem;
   line-height: 1.4;
