@@ -1,0 +1,62 @@
+/* The reading view of a paper (the article html of arXiv, sanitised by the server). */
+.article-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.article-toolbar {
+  display: flex;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.article-scroll {
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+}
+.article-view {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  font-size: 1.05rem;
+  line-height: 1.65;
+  color: var(--fg);
+}
+.article-view a {
+  color: var(--accent);
+}
+.article-view figure,
+.article-view table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.article-view img {
+  max-width: 100%;
+  height: auto;
+}
+.article-view figcaption {
+  color: var(--muted);
+  font-size: 0.95em;
+}
+.article-hint {
+  align-self: center;
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+/* a place the reader jumped to, for a moment (the CSS Custom Highlight API) */
+::highlight(flash) {
+  background-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* the reader's highlights, in the colours of the PDF ones */
+::highlight(hl-yellow) {
+  background-color: var(--hl-yellow);
+}
+::highlight(hl-green) {
+  background-color: var(--hl-green);
+}
+::highlight(hl-red) {
+  background-color: var(--hl-red);
+}

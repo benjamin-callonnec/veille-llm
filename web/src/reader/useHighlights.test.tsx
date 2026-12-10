@@ -8,7 +8,15 @@ const fakeApi = (initial: Highlight[] = []): HighlightsApi & { rows: Highlight[]
     rows,
     list: async () => [...rows],
     add: async (_item, body) => {
-      const row = { id: rows.length + 10, created_at: "now", ...body };
+      const row = {
+        id: rows.length + 10,
+        created_at: "now",
+        page: null,
+        rects: null,
+        prefix: null,
+        suffix: null,
+        ...body,
+      };
       rows.push(row);
       return row;
     },
@@ -22,10 +30,23 @@ const fakeApi = (initial: Highlight[] = []): HighlightsApi & { rows: Highlight[]
 };
 
 test("loads, adds and removes", async () => {
-  const api = fakeApi([{ id: 1, page: 2, color: "red", text: "t", rects: [], created_at: "x" }]);
+  const api = fakeApi([
+    {
+      id: 1,
+      page: 2,
+      color: "red",
+      text: "t",
+      rects: [],
+      prefix: null,
+      suffix: null,
+      created_at: "x",
+    },
+  ]);
   const { result } = renderHook(() => useHighlights("a1", api));
   await waitFor(() => expect(result.current.highlights).toHaveLength(1));
-  await act(() => result.current.add(1, "yellow", "new", [[0, 0, 1, 1]]));
+  await act(() =>
+    result.current.add({ page: 1, color: "yellow", text: "new", rects: [[0, 0, 1, 1]] }),
+  );
   expect(result.current.highlights.map((h) => h.page)).toEqual([1, 2]);
   await act(() => result.current.remove(1));
   expect(result.current.highlights).toHaveLength(1);
@@ -45,6 +66,17 @@ test("reports errors without throwing", async () => {
   };
   const { result } = renderHook(() => useHighlights("a1", api));
   await waitFor(() => expect(result.current.error).toBe(true));
-  await act(() => result.current.add(1, "red", "t", []));
+  await act(() => result.current.add({ page: 1, color: "red", text: "t", rects: [] }));
   expect(result.current.highlights).toEqual([]);
+});
+
+test("a highlight from the reading view, without page, is listed last", async () => {
+  const api = fakeApi();
+  const { result } = renderHook(() => useHighlights("a1", api));
+  await act(() =>
+    result.current.add({ color: "green", text: "loose", prefix: "before ", suffix: " after" }),
+  );
+  await act(() => result.current.add({ page: 4, color: "red", text: "placed", rects: [] }));
+  expect(result.current.highlights.map((h) => h.text)).toEqual(["placed", "loose"]);
+  expect(api.rows[0]).toMatchObject({ page: null, rects: null, prefix: "before " });
 });

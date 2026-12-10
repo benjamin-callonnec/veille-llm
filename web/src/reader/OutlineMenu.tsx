@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { IconButton } from "../components/Icon";
 import type { OutlineEntry, PdfSource } from "./pdf/source";
 
-export function OutlineMenu({ source, onGo }: { source: PdfSource; onGo(page: number): void }) {
+export function OutlineMenu({
+  source,
+  onGo,
+}: {
+  source: Pick<PdfSource, "outline">;
+  onGo(page: number): void;
+}) {
   const [entries, setEntries] = useState<OutlineEntry[]>([]);
   const [open, setOpen] = useState(false);
 

@@ -14,7 +14,7 @@ from veille_reader.asking import ASK_TIMEOUT, AskBroker, Asker
 from veille_reader.citations import parse_citations, verify_citations
 from veille_reader.compaction import Summarizer, compact, current_history, needs_compaction
 from veille_reader.events import AgentRunner, RunRequest
-from veille_reader.images import IMAGE_ID, Image
+from veille_reader.images import EXTENSIONS, IMAGE_ID, Image
 from veille_reader.limits import AgentLimits
 from veille_reader.storage import ReaderStore
 from veille_reader.suggestions import SuggestionFilter
@@ -154,7 +154,8 @@ def load_images(store: ReaderStore, item_id: str, messages: list[dict]) -> list[
         if not isinstance(ref, dict) or not IMAGE_ID.fullmatch(str(ref.get("id", ""))):
             continue
         stored = store.image(item_id, ref["id"])
-        if stored is not None:
+        # article figures may be SVG: only chat image types ever reach the model
+        if stored is not None and stored[1] in EXTENSIONS:
             found.append(Image(ref["id"], stored[1], stored[0], ref.get("name")))
     return found
 

@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FavoritesApi } from "../hooks/useFavorites";
+import { saveReaderView } from "../lib/readerView";
 import type { ChatApi, StoredMessage } from "./chat/api";
 import { FakeSource } from "./pdf/fakeSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
@@ -90,7 +91,15 @@ const fakeApi = () => {
   const api: HighlightsApi = {
     list: async () => [...rows],
     add: vi.fn(async (_i, body) => {
-      const row = { id: rows.length + 1, created_at: "now", ...body };
+      const row = {
+        id: rows.length + 1,
+        created_at: "now",
+        page: null,
+        rects: null,
+        prefix: null,
+        suffix: null,
+        ...body,
+      };
       rows.push(row);
       return row;
     }),
@@ -113,6 +122,18 @@ const fakeFavorites = (ids: string[] = []) => {
   return Object.assign(api, { state });
 };
 
+// Most tests are about the PDF: by default the paper has no reading view.
+const noArticle = async () => new Response('{"reason":"no_html"}', { status: 404 });
+const anArticle = async () =>
+  new Response(
+    JSON.stringify({
+      html: '<h2 id="S1">1 Intro</h2><p>Article body.</p>',
+      title: "T",
+      version: "v",
+    }),
+    { status: 200 },
+  );
+
 const setup = (
   opts: {
     open?: () => Promise<PdfSource>;
@@ -125,6 +146,8 @@ const setup = (
     captionsApi?: (item: string) => Promise<Caption[]>;
     reports?: () => Promise<ReportMeta[]>;
     favorites?: FavoritesApi;
+    article?: (item: string) => Promise<Response>;
+    kindle?: (item: string) => Promise<Response>;
   } = {},
 ) => {
   const { api, rows } = fakeApi();
@@ -141,6 +164,8 @@ const setup = (
       captionsApi={opts.captionsApi ?? (async () => opts.captions ?? [])}
       reportsApi={opts.reports ?? (async () => [])}
       favoritesApi={opts.favorites ?? fakeFavorites()}
+      articleApi={opts.article ?? noArticle}
+      kindleApi={opts.kindle ?? (async () => new Response(null, { status: 204 }))}
     />,
   );
   return { api, rows, open, chatSent: chat.sent, ...utils };
@@ -502,6 +527,8 @@ test("a highlight row goes back to its stored place and flashes it", async () =>
         color: "yellow",
         text: "placed",
         rects: [[0.1, 0.5, 0.3, 0.02]],
+        prefix: null,
+        suffix: null,
         created_at: "now",
       },
     ],
@@ -516,13 +543,67 @@ test("a highlight row goes back to its stored place and flashes it", async () =>
 
 test("a highlight without stored rects goes to its page without error", async () => {
   setup({
-    highlights: [{ id: 8, page: 2, color: "green", text: "old", rects: [], created_at: "now" }],
+    highlights: [
+      {
+        id: 8,
+        page: 2,
+        color: "green",
+        text: "old",
+        rects: [],
+        prefix: null,
+        suffix: null,
+        created_at: "now",
+      },
+    ],
   });
   await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
   await userEvent.click(screen.getByRole("button", { name: /p\.2/ }));
   const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
   await waitFor(() => expect(field.value).toBe("2"));
   expect(document.querySelector("[data-flash]")).toBeNull();
+});
+
+test("a highlight made in the reading view is flagged in the PDF, and goes to its page and text", async () => {
+  setup({
+    highlights: [
+      {
+        id: 9,
+        page: 2,
+        color: "green",
+        text: "Text of page 2",
+        rects: null,
+        prefix: "x",
+        suffix: "y",
+        created_at: "now",
+      },
+    ],
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(screen.getByText("introuvable dans cette vue")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: /p\.2/ }));
+  await waitFor(() =>
+    expect(document.querySelector('[data-page="2"] [data-flash]')).not.toBeNull(),
+  );
+  expect(document.querySelector("[data-highlight]")).toBeNull();
+});
+
+test("a highlight without page is marked missing in the PDF view", async () => {
+  setup({
+    highlights: [
+      {
+        id: 9,
+        page: null,
+        color: "green",
+        text: "somewhere else",
+        rects: null,
+        prefix: null,
+        suffix: null,
+        created_at: "now",
+      },
+    ],
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(screen.getByText("introuvable dans cette vue")).toBeTruthy();
 });
 
 test("the quote of an ask-the-agent question flashes its place in the PDF", async () => {
@@ -791,4 +872,304 @@ test("S does nothing while the viewer covers the paper", async () => {
   await userEvent.keyboard("s");
   await new Promise((r) => setTimeout(r, 20));
   expect(favorites.state.ids).toEqual(["a1"]);
+});
+
+test("the reading view is shown when the paper has an article", async () => {
+  setup({ article: anArticle });
+  expect(await screen.findByText("Article body.")).toBeTruthy();
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+});
+
+test("the PDF is shown when the article is missing", async () => {
+  setup({ article: async () => new Response('{"reason":"fetch_failed"}', { status: 502 }) });
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("the PDF is shown when the preference is the PDF", async () => {
+  memory.set("veille-reader-view", "pdf");
+  setup({ article: anArticle });
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("while the article loads, a loading state is shown and never the PDF", async () => {
+  let answer: (r: Response) => void = () => {};
+  setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
+  expect(await screen.findByText("Loading the article…")).toBeTruthy();
+  await new Promise((r) => setTimeout(r, 20)); // the PDF has had time to open
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+  answer(await anArticle());
+  expect(await screen.findByText("Article body.")).toBeTruthy();
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+});
+
+test("choosing the view in the settings switches it without a reload", async () => {
+  setup({ article: anArticle });
+  await screen.findByText("Article body.");
+  act(() => saveReaderView(null, "pdf"));
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+  act(() => saveReaderView(null, "lecture"));
+  expect(await screen.findByText("Article body.")).toBeTruthy();
+});
+
+// --- jumps in the reading view -------------------------------------------------------------
+
+const richArticle = async () =>
+  new Response(
+    JSON.stringify({
+      html:
+        "<h2>1 Intro</h2><p>We train a large <em>language</em> model on text.</p>" +
+        "<figure id='fig1'><figcaption>Figure 1: The plot.</figcaption></figure>",
+      title: "T",
+      version: "v",
+    }),
+    { status: 200 },
+  );
+
+const articleScroll = () => {
+  const scrollTo = vi.fn();
+  Element.prototype.scrollTo = scrollTo as unknown as Element["scrollTo"];
+  Range.prototype.getBoundingClientRect = () => ({ top: 500 }) as DOMRect;
+  return scrollTo;
+};
+
+const citeIn = async (name: string) => {
+  await screen.findByText(/We train a large/);
+  await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "Where?{Enter}");
+  await userEvent.click(await screen.findByRole("button", { name }));
+};
+
+test("in the reading view, a citation scrolls the article to its quote, and no PDF jump is left", async () => {
+  const scrollTo = articleScroll();
+  setup({ article: richArticle, reply: 'It says [p.3 "large language model"]' });
+  await citeIn("p.3");
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+  act(() => saveReaderView(null, "pdf"));
+  const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
+  expect(field.value).toBe("3");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(document.querySelector("[data-flash]")).toBeNull();
+});
+
+test("in the reading view, a cited figure is found by its caption without asking the structure", async () => {
+  const scrollTo = articleScroll();
+  const captionsApi = vi.fn(async () => [] as Caption[]);
+  setup({ article: richArticle, reply: "See [p.2 Figure 1]", captionsApi });
+  await citeIn("p.2");
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+  expect(captionsApi).not.toHaveBeenCalled();
+});
+
+test("in the reading view, a quote not found goes to the page's share of the article", async () => {
+  const scrollTo = articleScroll();
+  setup({ article: richArticle, reply: 'It says [p.3 "nowhere in this article"]' });
+  await screen.findByText(/We train a large/);
+  await screen.findByRole("textbox", { name: "Message" });
+  await new Promise((r) => setTimeout(r, 20)); // the PDF has opened: its page count is known
+  await citeIn("p.3");
+  expect(await screen.findByText("Position approchée")).toBeTruthy();
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+});
+
+test("in the reading view, a highlight row goes to its text", async () => {
+  const scrollTo = articleScroll();
+  setup({
+    article: richArticle,
+    highlights: [
+      {
+        id: 1,
+        page: 2,
+        color: "yellow",
+        text: "large language model",
+        rects: [],
+        prefix: null,
+        suffix: null,
+        created_at: "x",
+      },
+    ],
+  });
+  await screen.findByText(/We train a large/);
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  await userEvent.click(screen.getByRole("button", { name: /large language model/ }));
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+});
+
+const selectInArticle = async () => {
+  const p = (await screen.findByText(/We train a large/)) as HTMLElement;
+  const range = document.createRange();
+  range.setStart(p.firstChild as Text, "We ".length);
+  range.setEnd(p.firstChild as Text, "We train".length);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.mouseUp(p);
+};
+
+test("in the reading view, a selection is highlighted with its text and context", async () => {
+  articleScroll();
+  const { api } = setup({ article: richArticle });
+  await selectInArticle();
+  await userEvent.click(await screen.findByRole("button", { name: "Highlight green" }));
+  expect(api.add).toHaveBeenCalledWith("a1", {
+    color: "green",
+    text: "train",
+    prefix: "1 IntroWe ",
+    suffix: " a large language model on tex",
+  });
+  expect(await screen.findByRole("button", { name: "Highlights (1)" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Highlights (1)" }));
+  expect(screen.getByRole("button", { name: /train/ })).toBeTruthy();
+  expect(screen.queryByText("introuvable dans cette vue")).toBeNull();
+});
+
+test("in the reading view, a highlight not found in the article is marked, not dropped", async () => {
+  articleScroll();
+  setup({
+    article: richArticle,
+    highlights: [
+      {
+        id: 1,
+        page: 2,
+        color: "yellow",
+        text: "nowhere in this article",
+        rects: [[0, 0, 1, 1]],
+        prefix: null,
+        suffix: null,
+        created_at: "x",
+      },
+    ],
+  });
+  await screen.findByText(/We train a large/);
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  expect(await screen.findByText("introuvable dans cette vue")).toBeTruthy();
+});
+
+test("in the reading view, asking about a selection quotes it and highlights it", async () => {
+  articleScroll();
+  const { api, chatSent } = setup({ article: richArticle });
+  await screen.findByRole("textbox", { name: "Message" });
+  await selectInArticle();
+  await userEvent.type(
+    await screen.findByPlaceholderText("Ask about this passage…"),
+    "Why?{Enter}",
+  );
+  await waitFor(() => expect(chatSent).toEqual([{ kind: "text", text: "> train\n\nWhy?" }]));
+  expect(api.add).toHaveBeenCalledWith("a1", expect.objectContaining({ color: "yellow" }));
+});
+
+test("in the reading view, a highlight row jumps to the occurrence it is painted on", async () => {
+  const scrollTo = articleScroll();
+  const twice = async () =>
+    new Response(
+      JSON.stringify({
+        html: "<p>first: token mixing here</p><p>second: token mixing here</p>",
+        title: "T",
+        version: "v",
+      }),
+      { status: 200 },
+    );
+  setup({
+    article: twice,
+    highlights: [
+      {
+        id: 1,
+        page: null,
+        color: "yellow",
+        text: "token mixing",
+        rects: null,
+        prefix: "second: ",
+        suffix: " here",
+        created_at: "x",
+      },
+    ],
+  });
+  const second = await screen.findByText(/second: token/);
+  const tops = new Map<Node, number>([[second.firstChild as Node, 900]]);
+  Range.prototype.getBoundingClientRect = function (this: Range) {
+    return { top: tops.get(this.startContainer) ?? 100 } as DOMRect;
+  };
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  await userEvent.click(screen.getByRole("button", { name: /token mixing/ }));
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(scrollTo.mock.calls[0]?.[0].top).toBeGreaterThan(500);
+});
+
+test("asking from the reading view clips the passage, never the question", async () => {
+  articleScroll();
+  const { chatSent } = setup({ article: richArticle });
+  await screen.findByRole("textbox", { name: "Message" });
+  const p = (await screen.findByText(/We train a large/)) as HTMLElement;
+  (p.firstChild as Text).data = `We ${"x".repeat(4000)} train a large `;
+  const range = document.createRange();
+  range.selectNodeContents(p);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+  fireEvent.mouseUp(p);
+  const question = "q".repeat(5000);
+  const box = await screen.findByPlaceholderText("Ask about this passage…");
+  fireEvent.change(box, { target: { value: question } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(chatSent).toHaveLength(1));
+  const sent = chatSent[0] as { text: string };
+  expect(sent.text.length).toBeLessThanOrEqual(8000);
+  expect(sent.text.endsWith(`\n\n${question}`)).toBe(true);
+});
+
+const KINDLE = "Envoyer à ma Kindle";
+
+test("the Kindle button waits for the article and is off when there is none", async () => {
+  setup();
+  const button = await screen.findByRole("button", { name: KINDLE });
+  await waitFor(() => expect(screen.getByText("Text of page 1")).toBeTruthy());
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.getAttribute("title")).toBe("Pas de version HTML pour ce papier");
+});
+
+test("the Kindle button says the article is loading", async () => {
+  setup({ article: () => new Promise<Response>(() => {}) });
+  const button = await screen.findByRole("button", { name: KINDLE });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.getAttribute("title")).toBe("Article en cours de chargement");
+});
+
+test("sending to the Kindle disables the button, then confirms", async () => {
+  let answer: (r: Response) => void = () => {};
+  const kindle = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
+  setup({ article: anArticle, kindle });
+  await screen.findByText("Article body.");
+  const button = screen.getByRole("button", { name: KINDLE }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await userEvent.click(button);
+  expect(kindle).toHaveBeenCalledWith("a1");
+  expect(button.disabled).toBe(true);
+  answer(new Response(null, { status: 204 }));
+  expect(
+    await screen.findByText("Envoyé. Amazon peut demander une confirmation par e-mail."),
+  ).toBeTruthy();
+  expect(button.disabled).toBe(false);
+});
+
+test("a Kindle send without settings names the missing keys", async () => {
+  const body = JSON.stringify({
+    reason: "not_configured",
+    missing: ["SMTP_PASSWORD", "KINDLE_TO"],
+  });
+  setup({ article: anArticle, kindle: async () => new Response(body, { status: 409 }) });
+  await screen.findByText("Article body.");
+  await userEvent.click(screen.getByRole("button", { name: KINDLE }));
+  expect(await screen.findByText(/SMTP_PASSWORD, KINDLE_TO/)).toBeTruthy();
+});
+
+test("a failed Kindle send says so", async () => {
+  setup({
+    article: anArticle,
+    kindle: async () => new Response('{"reason":"send_failed"}', { status: 502 }),
+  });
+  await screen.findByText("Article body.");
+  await userEvent.click(screen.getByRole("button", { name: KINDLE }));
+  expect(await screen.findByText(/L'envoi a échoué/)).toBeTruthy();
 });

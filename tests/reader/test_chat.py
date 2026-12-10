@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 
 import anyio
@@ -6,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from veille_reader import events
-from veille_reader.chat import stream_turn
+from veille_reader.chat import load_images, stream_turn
+from veille_reader.images import Image
 from veille_reader.server import create_app
 from veille_reader.storage import ReaderStore
 
@@ -362,3 +364,15 @@ def test_message_with_malformed_skill_name_is_rejected(tmp_path):
         json={"kind": "text", "text": "go", "skill": "../x"},
     )
     assert response.status_code == 422
+
+
+def test_article_svg_never_reaches_the_model(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    png = b"\x89PNG\r\n\x1a\nrest"
+    ids = []
+    for data, mime in ((svg, "image/svg+xml"), (png, "image/png")):
+        ids.append(hashlib.sha256(data).hexdigest())
+        store.save_image("a1", Image(ids[-1], mime, data))
+    messages = [{"role": "user", "content": {"images": [{"id": i} for i in ids]}}]
+    assert [image.mime for image in load_images(store, "a1", messages)] == ["image/png"]

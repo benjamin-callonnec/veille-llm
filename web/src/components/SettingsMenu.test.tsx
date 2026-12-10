@@ -159,3 +159,17 @@ test("the reading speed of the voice is slow, normal or fast, normal by default 
   expect(store.get("veille-tts-speed")).toBe("slow");
   Reflect.deleteProperty(window, "speechSynthesis");
 });
+
+test("on the reader the panel offers the reading view or the PDF, reading view first", async () => {
+  render(<SettingsMenu shortcuts={READER_SHORTCUTS} storage={storage} readerView />);
+  await userEvent.click(gear());
+  expect(screen.getByRole("radio", { name: "Vue lecture" })).toHaveProperty("checked", true);
+  await userEvent.click(screen.getByRole("radio", { name: "Vue PDF" }));
+  expect(memory.get("veille-reader-view")).toBe("pdf");
+  expect(screen.getByRole("radio", { name: "Vue PDF" })).toHaveProperty("checked", true);
+});
+
+test("the catalogue has no view choice", async () => {
+  await open(CATALOGUE_SHORTCUTS);
+  expect(screen.queryByRole("radio", { name: "Vue lecture" })).toBeNull();
+});

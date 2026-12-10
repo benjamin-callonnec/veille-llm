@@ -10,6 +10,8 @@ MAX_IMAGES = 4
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_ID = re.compile(r"[0-9a-f]{64}")
 EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}
+# Figures of cleaned articles may be SVG; chat images stay on EXTENSIONS (sniff refuses SVG).
+ARTICLE_EXTENSIONS = {**EXTENSIONS, "image/svg+xml": "svg"}
 
 
 class ImageError(ValueError):

@@ -2,6 +2,7 @@ import os
 import stat
 
 from veille_reader.env import ALLOWED_KEYS, load_env_file, parse_env, permission_warning
+from veille_reader.kindle import KINDLE_KEYS
 
 TOKEN = "sk-ant-oat01-SECRETSECRETSECRET"
 TRAILING = "  "  # trailing spaces on purpose, built here so no editor or hook strips them
@@ -27,8 +28,8 @@ not a pair
     assert "not a pair" not in parsed and "" not in parsed
 
 
-def test_only_the_token_is_ever_loaded_from_the_file(tmp_path):
-    assert ALLOWED_KEYS == {"CLAUDE_CODE_OAUTH_TOKEN"}
+def test_only_the_token_and_kindle_keys_are_ever_loaded_from_the_file(tmp_path):
+    assert ALLOWED_KEYS == {"CLAUDE_CODE_OAUTH_TOKEN", *KINDLE_KEYS}
     path = tmp_path / ".env"
     path.write_text(
         f"CLAUDE_CODE_OAUTH_TOKEN={TOKEN}\nANTHROPIC_API_KEY=sk-ant-api03-bill-me\n"
@@ -80,3 +81,11 @@ def test_a_file_readable_by_others_triggers_a_warning_without_the_secret(tmp_pat
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     assert permission_warning(path) is None
     assert permission_warning(tmp_path / "missing") is None
+
+
+def test_the_kindle_settings_are_loaded(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text("KINDLE_TO=name@kindle.example.org\nSMTP_PORT=587\n", encoding="utf-8")
+    environ: dict[str, str] = {}
+    assert load_env_file(path, environ) == ["KINDLE_TO", "SMTP_PORT"]
+    assert environ == {"KINDLE_TO": "name@kindle.example.org", "SMTP_PORT": "587"}

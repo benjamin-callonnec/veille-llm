@@ -70,6 +70,14 @@ that bills per token) and a token already set in your shell wins. `make reader` 
 at startup. You can also keep the token in any secret manager and export `CLAUDE_CODE_OAUTH_TOKEN` before
 `make reader`. If it fails again the chat tells you what to do.
 
+**Send to Kindle.** The "Envoyer à ma Kindle" button of the reader e-mails the paper's reading view as
+an EPUB to your Kindle. Add these keys to the same `.env` (the reader also loads them from that file;
+none of them bills): `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `KINDLE_TO`, for example
+`SMTP_USER=you@example.org` and `KINDLE_TO=name@kindle.com`. `SMTP_USER` must be an approved sender in
+Amazon "Personal Document Settings" (Manage Your Content and Devices), or Amazon drops the mail. Amazon
+may then e-mail you a "Vérifiez votre document Kindle" confirmation: follow its link to deliver the book.
+If a key is missing, the button names it. Addresses, the password and SMTP error texts are never logged.
+
 `make reader` starts the local reader with **auto-reload**: the API (`veille-reader serve --reload`,
 `127.0.0.1:8765`) restarts when a Python file changes and the front (Vite, `127.0.0.1:5173`)
 hot-reloads. Open `http://127.0.0.1:5173`: any change to the front shows up at once, without restarting or even

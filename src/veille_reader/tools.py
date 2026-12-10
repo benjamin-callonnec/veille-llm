@@ -173,7 +173,8 @@ class PaperTools:
         if not self.highlights:
             return "The user has no highlights yet."
         lines = [
-            f"page {h['page']} ({h.get('color', '')}): {h['text']}" for h in self.highlights[:20]
+            f"page {h['page'] or '?'} ({h.get('color', '')}): {h['text']}"
+            for h in self.highlights[:20]
         ]
         return _data("highlights", "\n".join(lines))
 

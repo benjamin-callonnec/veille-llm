@@ -2,7 +2,7 @@ import type { TextBox } from "../pdf/source";
 import { mergeRects, type Rect } from "./quote";
 
 /** Fewer letters and digits than this prove nothing (same threshold as the server). */
-const MIN_CHARS = 8;
+export const MIN_CHARS = 8;
 const ALNUM = /[\p{L}\p{N}]/u;
 
 /** Only the letters and digits, in lower case: layout, hyphens and ligatures never matter. */

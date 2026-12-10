@@ -344,7 +344,8 @@
   text-align: left;
   cursor: pointer;
 }
-.hl-page {
+.hl-page,
+.hl-missing {
   flex: none;
   color: var(--muted);
   font-size: 0.8rem;

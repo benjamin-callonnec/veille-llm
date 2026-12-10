@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { IconButton } from "../components/Icon";
-import { firstRectTop, scrollTargetTop } from "./lib/goto";
+import { FLASH_MS, firstRectTop, scrollTargetTop } from "./lib/goto";
 import { locateQuote } from "./lib/locate";
 import { pageOffsets, visibleWindow } from "./lib/pages";
 import { type Quote, type Rect, toQuote } from "./lib/quote";
@@ -18,9 +18,10 @@ import { SearchBar } from "./SearchBar";
 
 export interface ViewerHighlight {
   id: number;
-  page: number;
+  page: number | null;
   color: string;
-  rects: Rect[];
+  /** Null for a highlight made in the reading view: not painted here. */
+  rects: Rect[] | null;
 }
 
 export interface Selection {
@@ -191,7 +192,7 @@ function PageView({
         ))}
       </div>
       {highlights.flatMap((h) =>
-        h.rects.map(([x, y, w, ht], i) => (
+        (h.rects ?? []).map(([x, y, w, ht], i) => (
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: rects of one highlight are fixed
             key={`${h.id}-${i}`}
@@ -233,7 +234,7 @@ export function PdfViewer({
   highlights,
   target,
   onTargetDone,
-  flashMs = 3500,
+  flashMs = FLASH_MS,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(loadZoom);

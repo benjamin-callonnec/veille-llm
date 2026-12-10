@@ -18,8 +18,8 @@ d'environnement locales et des secrets GitHub.
 ## Variables d'environnement locales : `.env.cloudflare`
 
 Les mêmes quatre noms servent partout : ce fichier, les secrets GitHub (étape 3) et les cibles `make`.
-Créer **`.env.cloudflare`** à la racine (ignoré par git ; ne pas le confondre avec `.env`, réservé au token
-Claude du lecteur), en mode 600, avec ces lignes et vos valeurs :
+Créer **`.env.cloudflare`** à la racine (ignoré par git ; ne pas le confondre avec `.env`, réservé au lecteur :
+token Claude et envoi Kindle), en mode 600, avec ces lignes et vos valeurs :
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=...
