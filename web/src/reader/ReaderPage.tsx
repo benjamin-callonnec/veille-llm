@@ -143,7 +143,14 @@ export function ReaderPage({
   const [view, setView] = useState(() => loadReaderView(defaultStorage()));
   useEffect(() => onReaderViewChange(setView), []);
   // the reading view by default; the PDF when chosen or when the paper has no article
-  const reading = view === "lecture" && article.state !== "missing";
+  // The PDF opens fast, the article may not: the PDF shows meanwhile. A ready article takes over
+  // unless the reader has started in the PDF; then it waits for a click, never moving them.
+  const [inPdf, setInPdf] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
+  useEffect(() => setInPdf(false), [itemId]);
+  const waiting = view === "lecture" && article.state === "loading";
+  const reading = view === "lecture" && article.state === "ready" && !inPdf;
+  const markInPdf = () => waiting && setInPdf(true);
   // a figure arXiv could not convert: the PDF view (saved, so the gear brings the reading back)
   const [pendingFigure, setPendingFigure] = useState<{ label: Label | null; near: number }>();
   const openFigure = useCallback((label: Label | null, near: number) => {
@@ -404,33 +411,48 @@ export function ReaderPage({
     <p className="muted">{item.has_pdf ? "Loading the PDF…" : "No PDF for this item"}</p>
   );
 
-  const paperPane = !reading ? (
-    pdfPane
-  ) : article.article ? (
-    <>
-      <ArticleView
-        html={article.article.html}
-        target={articleTarget ?? undefined}
-        onTargetDone={() => setArticleTarget(null)}
-        pageCount={pageCount}
-        highlights={highlights}
-        onMissing={setArticleMissing}
-        onOpenFigure={item.has_pdf ? openFigure : undefined}
-        onSelection={setArticleSelection}
-        actions={
-          <IconButton
-            icon="ereader"
-            label="Envoyer à ma Kindle"
-            disabled={sendingKindle}
-            onClick={sendToKindle}
-          />
-        }
-      />
-      {strip}
-    </>
-  ) : (
-    <p className="muted">Loading the article…</p>
+  const offer = view === "lecture" && article.state === "ready" && inPdf && (
+    <p role="status" className="article-ready">
+      Vue lecture prête
+      <button type="button" onClick={() => setInPdf(false)}>
+        Basculer sur la vue lecture
+      </button>
+    </p>
   );
+  const paperPane =
+    !reading || !article.article ? (
+      <div
+        className="pdf-first"
+        onWheelCapture={markInPdf}
+        onPointerDownCapture={markInPdf}
+        onKeyDownCapture={markInPdf}
+      >
+        {offer}
+        {pdfPane}
+      </div>
+    ) : (
+      <>
+        <ArticleView
+          html={article.article.html}
+          target={articleTarget ?? undefined}
+          onTargetDone={() => setArticleTarget(null)}
+          pageCount={pageCount}
+          highlights={highlights}
+          onMissing={setArticleMissing}
+          onOpenFigure={item.has_pdf ? openFigure : undefined}
+          onSelection={setArticleSelection}
+          actions={
+            <IconButton
+              icon="ereader"
+              label="Envoyer à ma Kindle"
+              disabled={sendingKindle}
+              onClick={sendToKindle}
+            />
+          }
+        />
+        {strip}
+      </>
+    );
 
   return (
     <div className="reader-shell">

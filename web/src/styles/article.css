@@ -279,3 +279,26 @@
   margin: 1.2em 0 0.4em;
   font-size: 1.15em;
 }
+/* the PDF shown while the article loads: same layout as the PDF pane alone */
+.pdf-first {
+  display: contents;
+}
+.article-ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.article-ready button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
