@@ -41,7 +41,7 @@ export const READER_SHORTCUTS: ShortcutGroup[] = [
     title: "Paper",
     entries: [
       { keys: ["S"], label: "Add to or remove from the favorites" },
-      { keys: ["K"], label: "Send to my Kindle (when the reading view is ready)" },
+      { keys: ["K"], label: "Send to my Kindle (in the reading view)" },
     ],
   },
   {

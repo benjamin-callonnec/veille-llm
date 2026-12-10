@@ -197,10 +197,10 @@ export function ReaderPage({
   const chat = useChat(itemId, chatApi, undefined, onReport);
   const favorites = useFavorites(favoritesApi);
   const favorite = favorites.ids.has(itemId);
-  // the K key: only once there is an article to send, never twice at once
+  // the K key: like the button, only in the reading view, never twice at once
   const kindleKey = useRef(() => {});
   kindleKey.current = () => {
-    if (article.state === "ready" && !sendingKindle) sendToKindle();
+    if (reading && !sendingKindle) sendToKindle(); // where its button is
   };
   const toggleFavorite = useRef(() => {});
   toggleFavorite.current = () => void favorites.toggle(itemId);
@@ -478,6 +478,7 @@ export function ReaderPage({
             <IconButton
               icon="ereader"
               label="Envoyer à ma Kindle"
+              shortcut="K"
               disabled={sendingKindle}
               onClick={sendToKindle}
             />
@@ -497,6 +498,7 @@ export function ReaderPage({
             className="star-btn"
             label={favorite ? "Remove from favorites" : "Add to favorites"}
             pressed={favorite}
+            shortcut="S"
             onClick={() => toggleFavorite.current()}
           />
         </div>
