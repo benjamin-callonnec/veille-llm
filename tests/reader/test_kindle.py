@@ -83,7 +83,9 @@ def test_send_to_kindle_sends_once(store):
     assert mailer.configs[0].host == "smtp.example.org" and mailer.configs[0].port == 587
     sent = mailer.sent[0]
     assert sent["To"] == KINDLE
-    assert next(sent.iter_attachments()).get_filename() == "2401.01234.epub"
+    # the Kindle shows the file name or the subject: both carry the paper's title
+    assert sent["Subject"] == "Paper"
+    assert next(sent.iter_attachments()).get_filename() == "Paper.epub"
 
 
 def test_a_mailer_without_context_manager_is_used_directly(store):
@@ -144,7 +146,19 @@ def test_send_failure_leaks_no_address(store, caplog, error):
         assert secret not in str(caught.value)
 
 
-def test_old_style_identifier_gives_a_flat_filename(store):
+def test_a_title_becomes_a_safe_file_name_and_an_untitled_paper_its_identifier(store):
+    store.save_article("a1", "<p>Body</p>", 'A/B: "Why?" <test>', 1, 1)
     mailer = FakeMailer()
+    send_to_kindle(store, "a1", "2401.01234", ENV, mailer)
+    assert next(mailer.sent[0].iter_attachments()).get_filename() == "A B Why test.epub"
+    store.save_article("a1", "<p>Body</p>", "", 1, 1)
     send_to_kindle(store, "a1", "hep-th/0101001", ENV, mailer)
-    assert next(mailer.sent[0].iter_attachments()).get_filename() == "hep-th_0101001.epub"
+    assert mailer.sent[1]["Subject"] == "hep-th/0101001"
+    assert next(mailer.sent[1].iter_attachments()).get_filename() == "hep-th_0101001.epub"
+
+
+def test_a_title_on_several_lines_is_one_subject_line(store):
+    store.save_article("a1", "<p>Body</p>", "Long\n  title", 1, 1)
+    mailer = FakeMailer()
+    send_to_kindle(store, "a1", "2401.01234", ENV, mailer)
+    assert mailer.sent[0]["Subject"] == "Long title"
