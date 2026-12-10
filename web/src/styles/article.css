@@ -1,0 +1,314 @@
+/* The reading view of a paper (the article html of arXiv, sanitised by the server). */
+.article-pane {
+  position: relative; /* its hidden toolbar waits just above the top edge, clipped */
+  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.article-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.article-scroll {
+  position: relative; /* the headings' offsetTop, for "where am I" */
+  flex: 1;
+  overflow: auto;
+  background: var(--bg);
+}
+.article-where {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.article-view {
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  font-size: 1.05rem;
+  line-height: 1.65;
+  color: var(--fg);
+}
+.article-view a {
+  color: var(--accent);
+}
+.article-view figure,
+.article-view table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.article-view img {
+  max-width: 100%;
+  height: auto;
+}
+/* LaTeX tables: LaTeXML keeps booktabs rules and column alignment as ltx_* classes */
+.article-view table {
+  width: max-content;
+  margin: 1em auto;
+  border-collapse: collapse;
+  font-size: 0.95em;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.article-view td,
+.article-view th {
+  padding: 3px 10px;
+  vertical-align: baseline;
+}
+.article-view .ltx_border_t {
+  border-top: 1px solid var(--muted);
+}
+.article-view .ltx_border_tt {
+  border-top: 2px solid var(--fg);
+}
+.article-view .ltx_border_b {
+  border-bottom: 1px solid var(--muted);
+}
+.article-view .ltx_border_bb {
+  border-bottom: 2px solid var(--fg);
+}
+.article-view .ltx_border_l {
+  border-left: 1px solid var(--muted);
+}
+.article-view .ltx_border_r {
+  border-right: 1px solid var(--muted);
+}
+.article-view .ltx_align_left {
+  text-align: left;
+}
+.article-view .ltx_align_center {
+  text-align: center;
+}
+.article-view .ltx_align_right {
+  text-align: right;
+}
+.article-view figcaption {
+  color: var(--muted);
+  font-size: 0.95em;
+}
+.article-hint {
+  align-self: center;
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+/* a place the reader jumped to, for a moment (the CSS Custom Highlight API) */
+::highlight(flash) {
+  background-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* the reader's highlights, in the colours of the PDF ones; the pastel stays light in the dark
+   theme, so the text on it is always dark (light text on it is unreadable) */
+::highlight(hl-yellow) {
+  background-color: var(--hl-yellow);
+  color: #1c1c1a;
+}
+::highlight(hl-green) {
+  background-color: var(--hl-green);
+  color: #1c1c1a;
+}
+::highlight(hl-red) {
+  background-color: var(--hl-red);
+  color: #1c1c1a;
+}
+/* Footnotes: LaTeXML writes the note text inside the sentence; show it as a bubble on hover */
+.article-view .ltx_note {
+  position: relative;
+}
+.article-view .ltx_note > .ltx_note_mark {
+  color: var(--accent);
+  cursor: help;
+}
+.article-view .ltx_note_outer {
+  display: none;
+}
+.article-view .ltx_note:hover > .ltx_note_outer,
+.article-view .ltx_note:focus-within > .ltx_note_outer {
+  display: block;
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  top: 1.4em;
+  width: min(40ch, 70vw);
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-size: 0.85em;
+  line-height: 1.45;
+}
+.article-view .ltx_note_content > .ltx_note_mark,
+.article-view .ltx_note_content > .ltx_tag_note {
+  display: none;
+}
+/* LaTeX macros arXiv could not convert come out as raw names (\first): never shown */
+.article-view .ltx_ERROR {
+  display: none;
+}
+/* Inline drawings (TikZ, pgfplots, boxed text): drawn for a white page, so they keep one in the
+   dark theme too; text inside their boxes at LaTeX's 10pt, in drawing units */
+.article-view svg {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+  background: #fff;
+  color: #1c1c1a;
+  border-radius: 3px;
+  font-size: 13.33px;
+  line-height: 1.25;
+}
+/* a picture on its own; a small symbol in a sentence or a caption stays in the line */
+.article-view svg:not(:is(p, figcaption) svg) {
+  display: block;
+  margin: 0.5em auto;
+  padding: 4px;
+  border-radius: 6px;
+}
+/* A picture arXiv could not convert: a quiet box that opens the figure in the PDF */
+.article-view .ltx_missing_image {
+  display: block;
+  margin: 0.5em auto;
+  padding: 1.5em 1em;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+.article-view .ltx_missing_image[role="button"] {
+  cursor: pointer;
+}
+.article-view .ltx_missing_image::after {
+  content: "Figure non convertie par arXiv";
+}
+.article-view .ltx_missing_image[role="button"]::after {
+  content: "Figure non convertie par arXiv — voir dans le PDF";
+}
+.article-view .ltx_missing_image:hover,
+.article-view .ltx_missing_image:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+/* LaTeXML lists draw their own bullet or number (ltx_tag_item) before the item's blocks: the
+   tag in a narrow column, every block (paragraphs, equations) below one another in the other */
+.article-view li.ltx_item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.6em;
+  align-items: baseline;
+  list-style: none;
+}
+.article-view li.ltx_item > * {
+  grid-column: 2;
+}
+.article-view li.ltx_item > .ltx_tag_item {
+  grid-column: 1;
+  grid-row: 1 / span 99;
+}
+.article-view li.ltx_item > .ltx_para > :first-child {
+  margin-top: 0;
+}
+.article-view ul.ltx_itemize,
+.article-view ol.ltx_enumerate {
+  padding-left: 1em;
+}
+/* LaTeX fonts, kept as classes by LaTeXML */
+.article-view .ltx_font_bold {
+  font-weight: 700;
+}
+.article-view .ltx_font_italic {
+  font-style: italic;
+}
+.article-view .ltx_font_typewriter {
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+}
+.article-view .ltx_font_smallcaps {
+  font-variant: small-caps;
+}
+/* LaTeX text and box colours: as written on a light page; in the dark themes the lightness flips
+   and the hue stays (navy becomes light blue, black becomes light), like the inverted PDF */
+.article-view [style*="--ltx-fg-color"] {
+  color: var(--ltx-fg-color);
+}
+.article-view [style*="--ltx-bg-color"] {
+  background: var(--ltx-bg-color);
+}
+@supports (color: oklch(from red l c h)) {
+  .article-view [style*="--ltx-fg-color"] {
+    color: oklch(
+      from var(--ltx-fg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h
+    );
+  }
+  .article-view [style*="--ltx-bg-color"] {
+    background: oklch(
+      from var(--ltx-bg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h
+    );
+  }
+}
+/* Front matter: title and authors centred like the PDF; what a template puts before the title
+   (logos, links, notes) stays, quieter; LaTeXML's empty duplicate abstract is never shown */
+.article-view > :has(~ h1.ltx_title_document) {
+  color: var(--muted);
+  font-size: 0.85em;
+  text-align: center;
+}
+.article-view h1.ltx_title_document {
+  margin: 0.6em 0 0.5em;
+  font-size: 1.6em;
+  line-height: 1.25;
+  text-align: center;
+}
+.article-view .ltx_authors {
+  margin-bottom: 1.5em;
+  text-align: center;
+}
+.article-view .ltx_creator {
+  display: inline-block;
+  margin: 0 0.4em;
+  font-weight: 600;
+}
+.article-view .ltx_author_notes {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.article-view .ltx_contact_name {
+  display: none;
+}
+.article-view .ltx_abstract:not(:has(p)) {
+  display: none;
+}
+.article-view .ltx_title_abstract {
+  margin: 1.2em 0 0.4em;
+  font-size: 1.15em;
+}
+/* the PDF shown while the article loads: same layout as the PDF pane alone */
+.pdf-first {
+  display: contents;
+}
+.article-ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 44px 4px 12px; /* room for the pane's collapse cross */
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.article-ready button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}

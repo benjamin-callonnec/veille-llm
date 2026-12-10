@@ -1,10 +1,13 @@
+import hashlib
 import json
 import os
 
 import pytest
 from fastapi.testclient import TestClient
 
+from veille_reader.images import Image
 from veille_reader.server import create_app
+from veille_reader.storage import ReaderStore
 
 from .pdf_factory import make_pdf
 
@@ -197,6 +200,37 @@ def test_highlights_post_get_delete(client):
     assert client.delete(f"/api/items/a1/highlights/{body['id']}").status_code == 404
 
 
+def test_highlight_without_rects(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text(
+        "a1", ["Intro page.", "We find that\nthe Loss-\nCurve drops."], []
+    )
+    body = {
+        "color": "green",
+        "text": "the loss curve",
+        "prefix": "We find that ",
+        "suffix": " drops",
+    }
+    created = client.post("/api/items/a1/highlights", json=body)
+    assert created.status_code == 201
+    row = created.json()
+    assert row["rects"] is None and row["page"] == 2
+    assert row["prefix"] == "We find that " and row["suffix"] == " drops"
+
+
+def test_highlight_page_unknown_stays_null(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text("a1", ["Nothing here."], [])
+    row = client.post("/api/items/a1/highlights", json={"color": "red", "text": "absent"}).json()
+    assert row["page"] is None and row["rects"] is None
+    no_text = client.post("/api/items/b1/highlights", json={"color": "red", "text": "x"}).json()
+    assert no_text["page"] is None
+
+
+def test_short_highlight_gets_no_page(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text("a1", ["We train a model."], [])
+    row = client.post("/api/items/a1/highlights", json={"color": "red", "text": "train"}).json()
+    assert row["page"] is None
+
+
 def test_highlights_unknown_item_is_404(client):
     assert client.get("/api/items/nope/highlights").status_code == 404
     assert client.post("/api/items/nope/highlights", json=HL).status_code == 404
@@ -212,6 +246,8 @@ def test_highlights_unknown_item_is_404(client):
         {"rects": [[0, 0, 1.5, 1]]},
         {"rects": [[-0.1, 0, 1, 1]]},
         {"rects": [[0, 0, 1]]},
+        {"prefix": "x" * 201},
+        {"suffix": "x" * 201},
     ],
 )
 def test_invalid_highlights_are_rejected_and_not_stored(client, patch):
@@ -380,3 +416,135 @@ def test_a_github_item_with_a_slash_in_its_id_can_be_a_favorite(tmp_path, calls)
     assert [f["item_id"] for f in client.get("/api/favorites").json()] == ["github:o/r"]
     assert client.delete("/api/favorites/github%3Ao%2Fr").status_code == 204
     assert client.get("/api/favorites").json() == []
+
+
+ARTICLE_PAGE = b"<html><body><article><h1>Paper</h1><p>Body</p></article></body></html>"
+
+
+def article_client(tmp_path, catalogue, answer):
+    def fetch(url):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    app = create_app(tmp_path / "data", catalogue, fetch=fetch)
+    return TestClient(app, base_url="http://127.0.0.1:8765")
+
+
+def test_article_endpoint_ok(tmp_path, catalogue):
+    response = article_client(tmp_path, catalogue, ARTICLE_PAGE).get("/api/items/a1/article")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Paper"
+    assert "<p>Body</p>" in body["html"]
+    assert set(body) == {"html", "title", "version"}
+
+
+def test_article_endpoint_no_html_404(client, tmp_path, catalogue):
+    assert client.get("/api/items/b1/article").json() == {"reason": "no_html"}
+    response = article_client(tmp_path, catalogue, b"<html></html>").get("/api/items/a1/article")
+    assert response.status_code == 404
+    assert response.json() == {"reason": "no_html"}
+    assert client.get("/api/items/nope/article").status_code == 404
+
+
+def test_article_endpoint_fetch_failed_502(tmp_path, catalogue):
+    response = article_client(tmp_path, catalogue, OSError("down")).get("/api/items/a1/article")
+    assert response.status_code == 502
+    assert response.json() == {"reason": "fetch_failed"}
+
+
+def test_svg_image_has_csp(client, tmp_path):
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+    png = b"\x89PNG\r\n\x1a\nrest"
+    store = ReaderStore(tmp_path / "data")
+    for data, mime in ((svg, "image/svg+xml"), (png, "image/png")):
+        store.save_image("a1", Image(hashlib.sha256(data).hexdigest(), mime, data))
+    response = client.get(f"/api/items/a1/images/{hashlib.sha256(svg).hexdigest()}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert response.headers["content-security-policy"] == (
+        "default-src 'none'; style-src 'unsafe-inline'"
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    plain = client.get(f"/api/items/a1/images/{hashlib.sha256(png).hexdigest()}")
+    assert "content-security-policy" not in plain.headers
+
+
+KINDLE_ENV = {
+    "SMTP_HOST": "smtp.example.org",
+    "SMTP_PORT": "587",
+    "SMTP_USER": "you@example.org",
+    "SMTP_PASSWORD": "hunter2-secret",
+    "KINDLE_TO": "name@kindle.example.org",
+}
+
+
+def kindle_client(tmp_path, catalogue, env, send=None):
+    sent = []
+
+    class Mailer:
+        def __init__(self, config):
+            self.config = config
+
+        def send(self, message):
+            if send is not None:
+                send(message)
+            sent.append(message)
+
+    store = ReaderStore(tmp_path / "data")
+    store.save_article("a1", "<h1>Paper</h1><p>Body</p>", "Paper", 1, 1)
+    app = create_app(tmp_path / "data", catalogue, env=env, mailer_factory=Mailer)
+    return TestClient(app, base_url="http://127.0.0.1:8765"), sent
+
+
+def test_kindle_endpoint_sends_the_epub(tmp_path, catalogue):
+    client, sent = kindle_client(tmp_path, catalogue, KINDLE_ENV)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 204
+    assert len(sent) == 1
+    assert next(sent[0].iter_attachments()).get_filename() == "2401.01234.epub"
+
+
+def test_kindle_endpoint_not_configured_409(tmp_path, catalogue):
+    env = {k: v for k, v in KINDLE_ENV.items() if k not in {"KINDLE_TO", "SMTP_PASSWORD"}}
+    client, sent = kindle_client(tmp_path, catalogue, env)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 409
+    assert response.json() == {
+        "reason": "not_configured",
+        "missing": ["SMTP_PASSWORD", "KINDLE_TO"],
+    }
+    assert sent == []
+
+
+def test_kindle_endpoint_no_html_404(tmp_path, catalogue):
+    client, _ = kindle_client(tmp_path, catalogue, KINDLE_ENV)
+    assert client.post("/api/items/b1/kindle").json() == {"reason": "no_html"}
+    assert client.post("/api/items/b1/kindle").status_code == 404
+    assert client.post("/api/items/nope/kindle").status_code == 404
+
+
+def test_kindle_endpoint_send_failed_502_leaks_nothing(tmp_path, catalogue, caplog):
+    def refuse(message):
+        raise OSError(f"refused {KINDLE_ENV['KINDLE_TO']} from {KINDLE_ENV['SMTP_USER']}")
+
+    client, _ = kindle_client(tmp_path, catalogue, KINDLE_ENV, send=refuse)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 502
+    assert response.json() == {"reason": "send_failed"}
+    for secret in (KINDLE_ENV["KINDLE_TO"], KINDLE_ENV["SMTP_USER"], KINDLE_ENV["SMTP_PASSWORD"]):
+        assert secret not in response.text
+        assert secret not in caplog.text
+
+
+def test_article_endpoint_follows_the_pdf_version(tmp_path, catalogue):
+    stamped = make_pdf(["arXiv:2401.01234v1 [cs.CL] 2 Jan 2024\nPaper"])
+    answers = {
+        "https://arxiv.org/pdf/2401.01234": stamped,
+        "https://arxiv.org/html/2401.01234v1": ARTICLE_PAGE,
+    }
+    app = create_app(tmp_path / "data", catalogue, fetch=lambda url: answers[url])
+    body = TestClient(app, base_url="http://127.0.0.1:8765").get("/api/items/a1/article").json()
+    assert "<p>Body</p>" in body["html"]
+    assert body["version"] == 1

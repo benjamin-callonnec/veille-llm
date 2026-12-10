@@ -9,3 +9,6 @@ export function scrollTargetTop(pageTop: number, rectTop: number, viewportHeight
 export function firstRectTop(rects: Rect[]): number {
   return rects.length ? Math.min(...rects.map((r) => r[1])) : 0;
 }
+
+/** How long a place we jump to stays flashed, in ms (PDF and reading view alike). */
+export const FLASH_MS = 3500;

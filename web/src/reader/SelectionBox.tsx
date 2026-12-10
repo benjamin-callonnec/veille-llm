@@ -1,12 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { placeBox } from "./lib/place";
-import type { Quote } from "./lib/quote";
 
 export const COLORS = ["yellow", "green", "red"] as const;
 
 interface Props {
-  quote: Quote;
   anchor: { x: number; y: number };
   onAsk(question: string): void;
   onHighlight(color: string): void;

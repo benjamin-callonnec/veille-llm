@@ -5,6 +5,29 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-11
+
+### Added
+- Reader reading view (#51): a paper with an arXiv HTML version opens in a reflowed view with the app's typography (68-character lines, 1.65 line height, theme colours); the PDF stays the fallback. The HTML is fetched at the version of the cached PDF, rebuilt from a whitelist on the server (the trust boundary), and cached with its figures.
+- Agent citations, figure and table citations, and highlights work in the reading view; highlights are anchored on their text (with context), old PDF highlights keep their place.
+- "Vue lecture / Vue PDF" switch in the settings menu.
+- Send to Kindle (#51): a button (and the K key) builds an EPUB from the article and e-mails it to the Kindle address of the local `.env` (`SMTP_*` keys and `KINDLE_TO`).
+- Reading view toolbar hidden like the PDF one, with "section · ≈ page · %"; a click on the paper shows or hides the toolbar in both views.
+- The PDF shows while the article loads; the reading view takes over unless the reader has started in the PDF, then a banner offers it.
+- A figure arXiv could not convert opens in the PDF, with a way back to the reading view.
+- Keyboard shortcuts are shown in the tooltips of the buttons (S, K).
+- The tutor writes maths in LaTeX, and the chat renders `\[ … \]` and `\( … \)`.
+
+### Changed
+- Reader outline: wider list without borders, closes on a click outside or Escape.
+- The logo's top sits on the title's capitals on every page.
+- Reading quality (#52): SVG figure files, TikZ drawings and boxed text (rebuilt from a whitelist), LaTeX tables, lists, fonts and text colours (lightness flipped in the dark theme), footnotes in a bubble, the title block, and the parallel download of figures.
+
+### Fixed
+- Catalogue text and chat answers: shorter lines and more line spacing for reading.
+- Highlighted text stays readable in the dark theme.
+- LaTeX macros arXiv could not convert no longer show as raw text.
+
 ## [0.22.3] - 2026-12-09
 
 ### Fixed

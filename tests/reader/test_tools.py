@@ -325,3 +325,10 @@ def test_a_huge_outline_does_not_flood_the_error():
     with pytest.raises(ToolError) as err:
         make(outline=outline).load_artifact("section", title="nomatch")
     assert len(str(err.value)) < 8000
+
+
+def test_a_highlight_without_page_is_listed_without_none():
+    out = make(highlights=[{"page": None, "color": "green", "text": "loose"}]).load_artifact(
+        "highlights"
+    )
+    assert "page ?" in out and "None" not in out

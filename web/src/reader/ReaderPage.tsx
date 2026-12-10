@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { type FavoritesApi, httpFavorites, useFavorites } from "../hooks/useFavorites";
 import { isTyping } from "../lib/platform";
+import { loadReaderView, onReaderViewChange } from "../lib/readerView";
+import { defaultStorage } from "../lib/theme";
 import { formatModel } from "../lib/time";
+import { type ArticleSelection, ArticleView } from "./ArticleView";
 import { type ChatApi, httpChatApi } from "./chat/api";
 import { ChatPane } from "./chat/ChatPane";
 import type { Label } from "./chat/events";
@@ -10,13 +13,15 @@ import { useChat } from "./chat/useChat";
 import { HighlightsStrip } from "./HighlightsStrip";
 import { parseHash, writeHash } from "./lib/anchor";
 import type { Rect } from "./lib/quote";
+import { type ArticleTarget, nearOf } from "./lib/textRange";
 import { PaneLayout } from "./PaneLayout";
 import { PdfViewer, type Selection, type Target } from "./PdfViewer";
 import { openPdf } from "./pdf/pdfjsSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
 import { SelectionBox } from "./SelectionBox";
 import { type Caption, fetchCaptions, findCaption } from "./structureApi";
-import { type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
+import { type ArticleApi, useArticle } from "./useArticle";
+import { type Highlight, type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
 import { FileViewer } from "./viewer/FileViewer";
 import { listReports, type ReportMeta } from "./viewer/reportsApi";
 import { useReports } from "./viewer/useReports";
@@ -40,6 +45,12 @@ const MAX_QUOTE_TEXT = 5000;
 const MAX_QUOTE_RECTS = 200;
 const MAX_HIGHLIGHT_TEXT = 5000;
 const clip = (text: string) => text.slice(0, MAX_HIGHLIGHT_TEXT);
+const MAX_MESSAGE = 8000; // the server's cap on a chat message
+/** A question about a passage as one message: the passage is clipped to fit, never the question. */
+const quoted = (passage: string, question: string) => {
+  const room = Math.max(0, MAX_MESSAGE - question.length - "> \n\n".length);
+  return `> ${passage.slice(0, room)}\n\n${question}`;
+};
 
 async function fetchHealth(): Promise<{ model?: string }> {
   const response = await fetch("/api/health");
@@ -55,6 +66,25 @@ const OPEN_ERRORS = {
   network: "The PDF could not be downloaded.",
 } as const;
 
+/** Asks the server to e-mail the paper's EPUB to the Kindle (a fetch by default). */
+export type KindleApi = (item: string) => Promise<Response>;
+
+const httpKindle: KindleApi = (item) =>
+  fetch(`/api/items/${encodeURIComponent(item)}/kindle`, { method: "POST" });
+
+const KINDLE_FAILED = "L'envoi a échoué, réessayez plus tard.";
+
+/** What the author reads after a send: 409 names the settings missing from `.env`. */
+async function kindleOutcome(response: Response): Promise<string> {
+  if (response.ok) return "Envoyé. Amazon peut demander une confirmation par e-mail.";
+  if (response.status === 409) {
+    const { missing = [] } = (await response.json().catch(() => ({}))) as { missing?: string[] };
+    return `Réglages manquants dans .env : ${missing.join(", ")}`;
+  }
+  if (response.status === 404) return "Ce papier n'a pas de version lisible à envoyer.";
+  return KINDLE_FAILED;
+}
+
 interface Props {
   itemId: string;
   load?: (id: string) => Promise<ReaderItem>;
@@ -69,6 +99,10 @@ interface Props {
   reportsApi?(item: string): Promise<ReportMeta[]>;
   /** Where the favorites are kept (the API by default). */
   favoritesApi?: FavoritesApi;
+  /** Where the reading view of the paper comes from (the API by default). */
+  articleApi?: ArticleApi;
+  /** Where the paper is sent to the Kindle (the API by default). */
+  kindleApi?: KindleApi;
 }
 
 export function ReaderPage({
@@ -81,6 +115,8 @@ export function ReaderPage({
   health = fetchHealth,
   reportsApi = listReports,
   favoritesApi = httpFavorites,
+  articleApi,
+  kindleApi = httpKindle,
 }: Props) {
   const [item, setItem] = useState<ReaderItem | null>(null);
   const [error, setError] = useState<string | null>(
@@ -89,9 +125,65 @@ export function ReaderPage({
   const [source, setSource] = useState<PdfSource | null>(null);
   const [page, setPage] = useState(() => parseHash(window.location.hash).page ?? 1);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [articleSelection, setArticleSelection] = useState<ArticleSelection | null>(null);
+  const [articleMissing, setArticleMissing] = useState<number[]>([]);
   const [target, setTarget] = useState<Target | null>(null);
+  const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { highlights, add, remove, error: saveError } = useHighlights(itemId, api);
+  const article = useArticle(itemId, articleApi);
+  const [sendingKindle, setSendingKindle] = useState(false);
+  const sendToKindle = () => {
+    setSendingKindle(true);
+    kindleApi(itemId)
+      .then(kindleOutcome, () => KINDLE_FAILED)
+      .then(setNotice)
+      .finally(() => setSendingKindle(false));
+  };
+  const [view, setView] = useState(() => loadReaderView(defaultStorage()));
+  useEffect(() => onReaderViewChange(setView), []);
+  // the reading view by default; the PDF when chosen or when the paper has no article
+  // The PDF opens fast, the article may not: the PDF shows meanwhile. A ready article takes over
+  // unless the reader has started in the PDF; then it waits for a click, never moving them.
+  const [inPdf, setInPdf] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper or view starts afresh
+  useEffect(() => setInPdf(false), [itemId, view]);
+  const waiting = view === "lecture" && article.state === "loading";
+  const reading = view === "lecture" && article.state === "ready" && !inPdf;
+  const markInPdf = () => waiting && setInPdf(true);
+  // a figure arXiv could not convert: the PDF view (saved, so the gear brings the reading back)
+  const [pendingFigure, setPendingFigure] = useState<{ label: Label | null; near: number }>();
+  // the figure seen in the PDF, to come back to it in the article (undefined: no way back offered)
+  const [figureBack, setFigureBack] = useState<Label | null>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
+  useEffect(() => setFigureBack(undefined), [itemId]);
+  useEffect(() => {
+    if (view === "lecture") setFigureBack(undefined); // back by the gear: no stale way back
+  }, [view]);
+  // only this paper switches: the saved preference never changes, a new paper starts with it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
+  useEffect(() => setView(loadReaderView(defaultStorage())), [itemId]);
+  const openFigure = useCallback((label: Label | null, near: number) => {
+    setPendingFigure({ label, near });
+    setFigureBack(label);
+    setView("pdf");
+  }, []);
+  const backToArticle = () => {
+    if (figureBack) {
+      const label = `${figureBack.kind} ${figureBack.number}`;
+      setArticleTarget({ label, nonce: Date.now() });
+    }
+    setFigureBack(undefined);
+    setView("lecture");
+  };
+  // a jump waiting for the hidden view would fire when it shows again: drop it
+  useEffect(() => {
+    if (reading) setTarget(null);
+    else {
+      setArticleTarget(null);
+      setArticleSelection(null);
+    }
+  }, [reading]);
   const { reports, reload } = useReports(itemId, reportsApi);
   const [viewerOpen, setViewerOpen] = useState(false);
   // once opened, the viewer stays mounted (hidden when closed): the slide is kept
@@ -108,20 +200,26 @@ export function ReaderPage({
   const chat = useChat(itemId, chatApi, undefined, onReport);
   const favorites = useFavorites(favoritesApi);
   const favorite = favorites.ids.has(itemId);
+  // the K key: like the button, only in the reading view, never twice at once
+  const kindleKey = useRef(() => {});
+  kindleKey.current = () => {
+    if (reading && !sendingKindle) sendToKindle(); // where its button is
+  };
   const toggleFavorite = useRef(() => {});
   toggleFavorite.current = () => void favorites.toggle(itemId);
   const viewerShown = useRef(viewerOpen);
   viewerShown.current = viewerOpen;
 
-  // S stars or unstars the paper, unless you are typing, holding a modifier, or the viewer
-  // covers the paper (the star would change out of sight)
+  // S stars or unstars the paper and K sends it to the Kindle, unless you are typing, holding a
+  // modifier, or the viewer covers the paper (the change would happen out of sight)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const other =
         e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.defaultPrevented;
-      if (e.key.toLowerCase() !== "s" || other || isTyping(e.target)) return;
-      if (viewerShown.current) return;
-      toggleFavorite.current();
+      if (other || isTyping(e.target) || viewerShown.current) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") toggleFavorite.current();
+      else if (key === "k") kindleKey.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -196,13 +294,18 @@ export function ReaderPage({
     [itemId],
   );
 
-  // Every way back to the PDF: the page, and the exact place when we know it.
+  // Every way back to the paper, in the view shown: the page, and the exact place when we know it.
+  // The reading view has no pages: a quote or a label, else the page's share of the PDF.
+  const pageCount = source?.numPages;
   const goTo = useCallback(
-    (p: number, spec?: { rects?: Rect[]; quote?: string }) => {
+    (p: number, spec: { rects?: Rect[]; quote?: string; label?: string } = {}) => {
+      if (waiting) setInPdf(true); // a place in the PDF: the article must not take it away
       changePage(p);
-      if (spec?.rects?.length || spec?.quote) setTarget({ page: p, ...spec, nonce: Date.now() });
+      const { rects, quote, label } = spec;
+      if (reading) setArticleTarget({ quote, label, page: p, pageCount, nonce: Date.now() });
+      else if (rects?.length || quote) setTarget({ page: p, rects, quote, nonce: Date.now() });
     },
-    [changePage],
+    [changePage, reading, pageCount, waiting],
   );
   // A figure or a table is placed from the structure of the paper, asked for on the first need.
   const captions = useRef<Promise<Caption[]> | null>(null);
@@ -213,6 +316,10 @@ export function ReaderPage({
   }, [itemId]);
   const cite = useCallback(
     (p: number, quote?: string, label?: Label) => {
+      if (reading) {
+        goTo(p, { quote, label: label && `${label.kind} ${label.number}` });
+        return;
+      }
       goTo(p, { quote });
       if (!label) return;
       const mine = moves.current;
@@ -224,8 +331,17 @@ export function ReaderPage({
         if (found && mine === moves.current) goTo(found.page, { rects: [found.rect] });
       });
     },
-    [goTo, itemId, captionsApi],
+    [goTo, itemId, captionsApi, reading],
   );
+  useEffect(() => {
+    if (reading || !pendingFigure) return;
+    setPendingFigure(undefined);
+    const { label, near } = pendingFigure;
+    // first where the figure sits in the article; its caption, once found, moves to it exactly
+    const p = pageCount ? Math.min(pageCount, Math.max(1, Math.ceil(near * pageCount))) : page;
+    if (label) cite(p, undefined, label);
+    else goTo(p, {});
+  }, [reading, pendingFigure, cite, goTo, pageCount, page]);
   const getCaptions = useCallback(() => {
     if (captions.current) return captions.current;
     const asked = captionsApi(itemId);
@@ -236,10 +352,46 @@ export function ReaderPage({
     });
     return asked;
   }, [captionsApi, itemId]);
-  const goToRects = useCallback((p: number, rects?: Rect[]) => goTo(p, { rects }), [goTo]);
+  const goToRects = useCallback(
+    (p: number, rects?: Rect[], text?: string) => goTo(p, { rects, quote: text }),
+    [goTo],
+  );
+  // A highlight row lands where the highlight is painted: in the reading view by its text, its
+  // context and its page; in the PDF by its rects, else its text on its page.
+  const goToHighlight = useCallback(
+    (h: Highlight) => {
+      if (!reading) {
+        if (h.page !== null) goTo(h.page, { rects: h.rects ?? undefined, quote: h.text });
+        return;
+      }
+      if (h.page !== null) changePage(h.page);
+      setArticleTarget({
+        quote: h.text,
+        prefix: h.prefix ?? undefined,
+        suffix: h.suffix ?? undefined,
+        near: nearOf(h.page, pageCount),
+        page: h.page ?? undefined,
+        pageCount,
+        nonce: Date.now(),
+      });
+    },
+    [goTo, changePage, reading, pageCount],
+  );
+  // the PDF view paints a highlight by its rects only: without them it is flagged, the row still
+  // jumps by its text on its page
+  const missing = useMemo(
+    () =>
+      new Set(
+        reading
+          ? articleMissing
+          : highlights.filter((h) => h.page === null || h.rects === null).map((h) => h.id),
+      ),
+    [reading, articleMissing, highlights],
+  );
 
   const closeBox = () => {
     setSelection(null);
+    setArticleSelection(null);
     window.getSelection()?.removeAllRanges();
   };
 
@@ -260,6 +412,14 @@ export function ReaderPage({
     );
   }
 
+  const strip = (
+    <HighlightsStrip
+      highlights={highlights}
+      missing={missing}
+      onGo={goToHighlight}
+      onRemove={remove}
+    />
+  );
   const pdfPane = source ? (
     <>
       <PdfViewer
@@ -271,11 +431,65 @@ export function ReaderPage({
         target={target ?? undefined}
         onTargetDone={() => setTarget(null)}
       />
-      <HighlightsStrip highlights={highlights} onGo={goToRects} onRemove={remove} />
+      {strip}
     </>
   ) : (
     <p className="muted">{item.has_pdf ? "Loading the PDF…" : "No PDF for this item"}</p>
   );
+
+  const offer = view === "lecture" && article.state === "ready" && inPdf && (
+    <p role="status" className="article-ready">
+      Vue lecture prête
+      <button type="button" onClick={() => setInPdf(false)}>
+        Basculer sur la vue lecture
+      </button>
+    </p>
+  );
+  const paperPane =
+    waiting && !item.has_pdf ? (
+      <p className="muted">Loading the article…</p>
+    ) : !reading || !article.article ? (
+      <div
+        className="pdf-first"
+        onWheelCapture={markInPdf}
+        onPointerDownCapture={markInPdf}
+        onKeyDownCapture={markInPdf}
+      >
+        {offer}
+        {view === "pdf" && figureBack !== undefined && article.state === "ready" && (
+          <p role="status" className="article-ready">
+            Figure vue dans le PDF
+            <button type="button" onClick={backToArticle}>
+              Revenir à la vue lecture
+            </button>
+          </p>
+        )}
+        {pdfPane}
+      </div>
+    ) : (
+      <>
+        <ArticleView
+          html={article.article.html}
+          target={articleTarget ?? undefined}
+          onTargetDone={() => setArticleTarget(null)}
+          pageCount={pageCount}
+          highlights={highlights}
+          onMissing={setArticleMissing}
+          onOpenFigure={item.has_pdf ? openFigure : undefined}
+          onSelection={setArticleSelection}
+          actions={
+            <IconButton
+              icon="ereader"
+              label="Envoyer à ma Kindle"
+              shortcut="K"
+              disabled={sendingKindle}
+              onClick={sendToKindle}
+            />
+          }
+        />
+        {strip}
+      </>
+    );
 
   return (
     <div className="reader-shell">
@@ -287,6 +501,7 @@ export function ReaderPage({
             className="star-btn"
             label={favorite ? "Remove from favorites" : "Add to favorites"}
             pressed={favorite}
+            shortcut="S"
             onClick={() => toggleFavorite.current()}
           />
         </div>
@@ -305,7 +520,7 @@ export function ReaderPage({
         </p>
       )}
       <PaneLayout
-        pdf={pdfPane}
+        pdf={paperPane}
         chat={
           <ChatPane
             chat={chat}
@@ -340,7 +555,6 @@ export function ReaderPage({
       )}
       {selection && (
         <SelectionBox
-          quote={selection.quote}
           anchor={selection.anchor}
           onAsk={(question) => {
             if (chat.streaming) {
@@ -348,12 +562,12 @@ export function ReaderPage({
               return;
             }
             setNotice(null);
-            void add(
-              selection.quote.page,
-              "yellow",
-              clip(selection.quote.text),
-              selection.quote.rects,
-            );
+            void add({
+              page: selection.quote.page,
+              color: "yellow",
+              text: clip(selection.quote.text),
+              rects: selection.quote.rects,
+            });
             void chat.send({
               kind: "ask_agent",
               quote: {
@@ -366,16 +580,43 @@ export function ReaderPage({
             closeBox();
           }}
           onHighlight={(color) => {
-            void add(
-              selection.quote.page,
+            void add({
+              page: selection.quote.page,
               color,
-              clip(selection.quote.text),
-              selection.quote.rects,
-            );
+              text: clip(selection.quote.text),
+              rects: selection.quote.rects,
+            });
             closeBox();
           }}
           onCopy={() => {
             navigator.clipboard?.writeText(selection.quote.text).catch(() => {});
+            closeBox();
+          }}
+          onClose={closeBox}
+        />
+      )}
+      {articleSelection && (
+        <SelectionBox
+          anchor={articleSelection.anchor}
+          onAsk={(question) => {
+            if (chat.streaming) {
+              setNotice("Wait for the current answer to finish before asking again.");
+              return;
+            }
+            setNotice(null);
+            const { text, prefix, suffix } = articleSelection;
+            void add({ color: "yellow", text: clip(text), prefix, suffix });
+            // shortcut: the article has no PDF page, so the passage goes as a quoted message
+            void chat.send({ kind: "text", text: quoted(text, question) });
+            closeBox();
+          }}
+          onHighlight={(color) => {
+            const { text, prefix, suffix } = articleSelection;
+            void add({ color, text: clip(text), prefix, suffix });
+            closeBox();
+          }}
+          onCopy={() => {
+            navigator.clipboard?.writeText(articleSelection.text).catch(() => {});
             closeBox();
           }}
           onClose={closeBox}

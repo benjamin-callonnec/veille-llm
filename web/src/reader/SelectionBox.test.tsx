@@ -5,15 +5,9 @@ import { SelectionBox } from "./SelectionBox";
 
 afterEach(cleanup);
 
-const quote = {
-  text: "a passage",
-  page: 2,
-  rects: [[0, 0, 1, 1]] as [number, number, number, number][],
-};
-
 const setup = () => {
   const handlers = { onAsk: vi.fn(), onHighlight: vi.fn(), onCopy: vi.fn(), onClose: vi.fn() };
-  render(<SelectionBox quote={quote} anchor={{ x: 100, y: 200 }} {...handlers} />);
+  render(<SelectionBox anchor={{ x: 100, y: 200 }} {...handlers} />);
   return handlers;
 };
 

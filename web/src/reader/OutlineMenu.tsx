@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import type { OutlineEntry, PdfSource } from "./pdf/source";
 
-export function OutlineMenu({ source, onGo }: { source: PdfSource; onGo(page: number): void }) {
+export function OutlineMenu({
+  source,
+  onGo,
+}: {
+  source: Pick<PdfSource, "outline">;
+  onGo(page: number): void;
+}) {
   const [entries, setEntries] = useState<OutlineEntry[]>([]);
   const [open, setOpen] = useState(false);
 
@@ -17,9 +23,24 @@ export function OutlineMenu({ source, onGo }: { source: PdfSource; onGo(page: nu
     };
   }, [source]);
 
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onPress = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onPress);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onPress);
+    };
+  }, [open]);
+
   if (!entries.length) return null;
   return (
-    <div className="pdf-outline">
+    <div ref={root} className="pdf-outline">
       <IconButton icon="outline" label="Outline" expanded={open} onClick={() => setOpen(!open)} />
       {open && (
         <ul>

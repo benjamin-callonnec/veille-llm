@@ -49,6 +49,13 @@ test("math renders and broken math does not crash", () => {
   expect(document.querySelectorAll(".katex").length).toBeGreaterThan(0);
 });
 
+test("LaTeX bracket delimiters render as math, but not inside code", () => {
+  show("Inline \\(x^2\\) and block:\n\n\\[\\sum_i a_i\\]\n\nand `\\(raw\\)`");
+  expect(document.querySelectorAll(".katex").length).toBe(2);
+  expect(document.querySelector(".katex-display")).not.toBeNull();
+  expect(screen.getByText("\\(raw\\)")).toBeTruthy();
+});
+
 test("GFM tables and code blocks render, and code can be copied", async () => {
   const writeText = vi.fn(async () => {});
   vi.stubGlobal("navigator", { clipboard: { writeText } });

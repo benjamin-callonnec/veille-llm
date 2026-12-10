@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { isMac, isTyping, keysFor } from "../lib/platform";
+import {
+  loadReaderView,
+  onReaderViewChange,
+  type ReaderView,
+  saveReaderView,
+} from "../lib/readerView";
 import type { ShortcutGroup } from "../lib/shortcuts";
 import { loadSpeed, RATES, SPEEDS, type SpeechSpeed, saveSpeed } from "../lib/speechRate";
 import { applyTheme, defaultStorage, loadTheme, saveTheme, type Theme } from "../lib/theme";
@@ -17,6 +23,8 @@ const SPEED_LABELS: Record<SpeechSpeed, string> = {
   fast: "Fast",
 };
 
+const VIEW_LABELS: Record<ReaderView, string> = { lecture: "Vue lecture", pdf: "Vue PDF" };
+
 const canSpeak = () => typeof window !== "undefined" && "speechSynthesis" in window;
 
 interface Props {
@@ -24,15 +32,20 @@ interface Props {
   storage?: Storage | null;
   /** Which keyboard to show the shortcuts for; detected from the browser by default. */
   platform?: "mac" | "other";
+  /** The reader page: offer the reading view or the PDF. */
+  readerView?: boolean;
 }
 
 /** The gear fixed in the bottom-left corner of every page: theme and keyboard shortcuts. */
-export function SettingsMenu({ shortcuts, storage, platform }: Props) {
+export function SettingsMenu({ shortcuts, storage, platform, readerView }: Props) {
   const mac = platform ? platform === "mac" : isMac();
   const store = storage === undefined ? defaultStorage() : storage;
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => loadTheme(store));
   const [speed, setSpeed] = useState<SpeechSpeed>(() => loadSpeed(store));
+  const [view, setView] = useState<ReaderView>(() => loadReaderView(store));
+  // the reader switches the view too (a figure shown in the PDF): the choice shows the one in use
+  useEffect(() => onReaderViewChange(setView), []);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,6 +77,11 @@ export function SettingsMenu({ shortcuts, storage, platform }: Props) {
     saveSpeed(store, next);
   };
 
+  const chooseView = (next: ReaderView) => {
+    setView(next);
+    saveReaderView(store, next);
+  };
+
   return (
     <div className="settings" ref={root}>
       {open && (
@@ -78,6 +96,25 @@ export function SettingsMenu({ shortcuts, storage, platform }: Props) {
               </label>
             ))}
           </fieldset>
+          {readerView && (
+            <fieldset>
+              <legend className="sr-only">View</legend>
+              <h2>View</h2>
+              {(Object.keys(VIEW_LABELS) as ReaderView[]).map((v) => (
+                <label key={v} className="theme-choice">
+                  <input
+                    type="radio"
+                    name="reader-view"
+                    checked={view === v}
+                    onChange={() => chooseView(v)}
+                    // the checked one fires no change: a click still applies it (back from a figure)
+                    onClick={() => view === v && chooseView(v)}
+                  />
+                  {VIEW_LABELS[v]}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {canSpeak() && (
             <fieldset>
               <legend className="sr-only">Reading speed</legend>

@@ -203,7 +203,9 @@
 }
 
 .markdown {
-  line-height: 1.6;
+  /* Short lines and airy leading make the return sweep to the next line land right. */
+  max-width: 68ch;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
 .markdown p {

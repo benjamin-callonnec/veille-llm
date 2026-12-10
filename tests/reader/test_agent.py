@@ -635,3 +635,8 @@ def test_a_limit_configured_below_the_skill_allowance_is_respected(monkeypatch):
     collect(request(paper_tools=paper_tools(), skill=present, agent_limits=tight), query)
     assert query.calls[0].options.max_turns == 5
     assert query.calls[0].options.max_budget_usd == 0.10
+
+
+def test_both_tutors_write_maths_in_latex_with_dollar_delimiters():
+    for text in (SYSTEM_PROMPT, SYSTEM_PROMPT_TOOLS):
+        assert "LaTeX" in text and "$...$" in text and "$$...$$" in text

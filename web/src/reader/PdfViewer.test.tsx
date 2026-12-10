@@ -157,6 +157,17 @@ test("highlights are drawn at their normalised position with their colour", asyn
   expect(hl.style.height).toBe("5%");
 });
 
+test("a highlight without rects is not painted", async () => {
+  setup({
+    highlights: [
+      { id: 7, page: 1, color: "green", rects: [[0.1, 0.2, 0.3, 0.05]] },
+      { id: 8, page: 1, color: "red", rects: null },
+    ],
+  });
+  await waitFor(() => expect(document.querySelector('[data-highlight="7"]')).not.toBeNull());
+  expect(document.querySelector('[data-highlight="8"]')).toBeNull();
+});
+
 test("paper text containing markup is shown as text", async () => {
   const source = new FakeSource({ text: () => "<script>alert(1)</script>" });
   setup({}, source);
@@ -346,4 +357,14 @@ test("a target with empty rects flashes nothing and tells the parent", async () 
   setup({ target: { page: 1, rects: [], nonce: 1 }, onTargetDone });
   await waitFor(() => expect(onTargetDone).toHaveBeenCalledTimes(1));
   expect(flashes()).toHaveLength(0);
+});
+
+test("a click on the pages shows the toolbar, another hides it", async () => {
+  setup();
+  const bar = () => document.querySelector(".pdf-toolbar")?.classList.contains("is-shown");
+  expect(bar()).toBe(false);
+  await userEvent.click(scroller());
+  await waitFor(() => expect(bar()).toBe(true));
+  await userEvent.click(scroller());
+  await waitFor(() => expect(bar()).toBe(false));
 });

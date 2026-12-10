@@ -10,7 +10,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from veille_reader.images import EXTENSIONS, IMAGE_ID, Image
+from veille_reader.images import ARTICLE_EXTENSIONS, IMAGE_ID, Image
 
 MIGRATIONS: list[str] = [
     """
@@ -141,6 +141,36 @@ MIGRATIONS: list[str] = [
         added_at TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE articles (
+        item_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        html TEXT,
+        title TEXT,
+        version INTEGER,
+        cleaner INTEGER,
+        checked_at TEXT NOT NULL
+    );
+    """,
+    # highlights made in the reading view carry text and context, no page or rects
+    """
+    CREATE TABLE highlights_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id TEXT NOT NULL,
+        page INTEGER,
+        color TEXT NOT NULL,
+        text TEXT NOT NULL,
+        rects TEXT,
+        prefix TEXT,
+        suffix TEXT,
+        created_at TEXT NOT NULL
+    );
+    INSERT INTO highlights_new (id, item_id, page, color, text, rects, created_at)
+        SELECT id, item_id, page, color, text, rects, created_at FROM highlights;
+    DROP TABLE highlights;
+    ALTER TABLE highlights_new RENAME TO highlights;
+    CREATE INDEX highlights_item ON highlights (item_id);
+    """,
 ]
 MAX_VERSIONS = 50  # versions kept per report; older ones are purged
 MAX_HTML_CHARS = 400_000
@@ -208,7 +238,7 @@ class ReaderStore:
         with the conversation (a conversation can share an image with another one)."""
         folder = self.data_dir / "images" / _safe_name(item_id)
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{image.id}.{EXTENSIONS[image.mime]}"
+        path = folder / f"{image.id}.{ARTICLE_EXTENSIONS[image.mime]}"
         if not path.exists():
             path.write_bytes(image.data)
 
@@ -217,7 +247,7 @@ class ReaderStore:
         if not IMAGE_ID.fullmatch(image_id):
             return None
         folder = self.data_dir / "images" / _safe_name(item_id)
-        for mime, ext in EXTENSIONS.items():
+        for mime, ext in ARTICLE_EXTENSIONS.items():
             path = folder / f"{image_id}.{ext}"
             if path.is_file():
                 return path.read_bytes(), mime
@@ -236,21 +266,38 @@ class ReaderStore:
         ).fetchone()
         return row[0] if row else None
 
-    def add_highlight(
-        self, item_id: str, page: int, color: str, text: str, rects: list[list[float]]
+    def add_highlight(  # noqa: PLR0913
+        self,
+        item_id: str,
+        page: int | None,
+        color: str,
+        text: str,
+        rects: list[list[float]] | None,
+        prefix: str | None = None,
+        suffix: str | None = None,
     ) -> int:
         with self._con:
             cursor = self._con.execute(
-                "INSERT INTO highlights (item_id, page, color, text, rects, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (item_id, page, color, text, json.dumps(rects), datetime.now(UTC).isoformat()),
+                "INSERT INTO highlights"
+                " (item_id, page, color, text, rects, prefix, suffix, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    item_id,
+                    page,
+                    color,
+                    text,
+                    None if rects is None else json.dumps(rects),
+                    prefix,
+                    suffix,
+                    datetime.now(UTC).isoformat(),
+                ),
             )
         return int(cursor.lastrowid)
 
     def highlights(self, item_id: str) -> list[dict]:
         rows = self._con.execute(
-            "SELECT id, page, color, text, rects, created_at FROM highlights"
-            " WHERE item_id = ? ORDER BY page, id",
+            "SELECT id, page, color, text, rects, prefix, suffix, created_at FROM highlights"
+            " WHERE item_id = ? ORDER BY page IS NULL, page, id",
             (item_id,),
         ).fetchall()
         return [
@@ -259,8 +306,10 @@ class ReaderStore:
                 "page": r[1],
                 "color": r[2],
                 "text": r[3],
-                "rects": json.loads(r[4]),
-                "created_at": r[5],
+                "rects": None if r[4] is None else json.loads(r[4]),
+                "prefix": r[5],
+                "suffix": r[6],
+                "created_at": r[7],
             }
             for r in rows
         ]
@@ -597,6 +646,38 @@ class ReaderStore:
                 "INSERT OR REPLACE INTO paper_text (item_id, pages, outline, extracted_at)"
                 " VALUES (?, ?, ?, ?)",
                 (item_id, json.dumps(pages), json.dumps(outline), self._now()),
+            )
+
+    def article(self, item_id: str) -> dict | None:
+        """The cleaned HTML article of an item, or its `missing` marker, None if never checked."""
+        row = self._con.execute(
+            "SELECT status, html, title, version, cleaner, checked_at FROM articles"
+            " WHERE item_id = ?",
+            (item_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        keys = ("status", "html", "title", "version", "cleaner", "checked_at")
+        return dict(zip(keys, row, strict=True))
+
+    def save_article(
+        self, item_id: str, html: str, title: str, version: int | None, cleaner: int
+    ) -> None:
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO articles"
+                " (item_id, status, html, title, version, cleaner, checked_at)"
+                " VALUES (?, 'ok', ?, ?, ?, ?, ?)",
+                (item_id, html, title, version, cleaner, self._now()),
+            )
+
+    def mark_article_missing(self, item_id: str) -> None:
+        """Remember that no HTML version exists; `checked_at` dates the check for a later retry."""
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO articles (item_id, status, checked_at)"
+                " VALUES (?, 'missing', ?)",
+                (item_id, self._now()),
             )
 
     def add_quiz(self, item_id: str, conversation_id: int | None, spec: dict) -> int:

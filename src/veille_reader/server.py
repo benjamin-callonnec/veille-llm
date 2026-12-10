@@ -2,8 +2,9 @@
 
 import asyncio
 import json
+import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -14,15 +15,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.requests import HTTPConnection
 
+from veille_llm.newsletter.smtp import Mailer, SmtpConfig, SmtpMailer
 from veille_reader import events
+from veille_reader.article import ArticleError, ensure_article
 from veille_reader.asking import ASK_TIMEOUT, MAX_REPLY, AskBroker
 from veille_reader.chat import stream_turn
+from veille_reader.citations import MIN_QUOTE_CHARS, normalise
 from veille_reader.compaction import Summarizer
 from veille_reader.events import AgentRunner
 from veille_reader.images import IMAGE_ID, ImageError, decode_images
+from veille_reader.kindle import KindleError, send_to_kindle
 from veille_reader.limits import AgentLimits
 from veille_reader.memory import MAX_NOTES, StoreMemory
-from veille_reader.paper import PaperError, load_paper
+from veille_reader.paper import PaperError, load_paper, pdf_version
 from veille_reader.pdf import Fetcher, PdfError, arxiv_id, default_fetcher, ensure_pdf
 from veille_reader.quiz import (
     MAX_ANSWER,
@@ -144,10 +149,22 @@ class AskAnswerIn(BaseModel):
 
 
 class HighlightIn(BaseModel):
-    page: int = Field(ge=1)
+    page: int | None = Field(default=None, ge=1)
     color: Literal["yellow", "green", "red"]
     text: str = Field(max_length=5000)
-    rects: list[Annotated[list[Unit], Field(min_length=4, max_length=4)]] = Field(max_length=200)
+    rects: list[Annotated[list[Unit], Field(min_length=4, max_length=4)]] | None = Field(
+        default=None, max_length=200
+    )
+    prefix: str | None = Field(default=None, max_length=200)
+    suffix: str | None = Field(default=None, max_length=200)
+
+
+def _page_of(pages: list[str], text: str) -> int | None:
+    """The first PDF page (1-based) whose text holds the passage, layout and punctuation aside."""
+    needle = normalise(text)
+    if len(needle) < MIN_QUOTE_CHARS:  # a short passage proves no page
+        return None
+    return next((n for n, page in enumerate(pages, 1) if needle in normalise(page)), None)
 
 
 def _load_items(catalogue_path: Path) -> dict[str, dict]:
@@ -198,6 +215,8 @@ def create_app(
     ask_timeout: float = ASK_TIMEOUT,
     skills_dir: Path | None = None,
     skills_fetch: Fetcher | None = None,
+    env: Mapping[str, str] = os.environ,
+    mailer_factory: Callable[[SmtpConfig], Mailer] = SmtpMailer,
 ) -> FastAPI:
     loaded = {"items": _load_items(catalogue_path), "mtime": catalogue_path.stat().st_mtime_ns}
 
@@ -274,6 +293,42 @@ def create_app(
             return JSONResponse({"reason": exc.reason}, status_code=status)
         return FileResponse(path, media_type="application/pdf")
 
+    @app.get("/api/items/{item_id}/article")
+    def item_article(item_id: str):  # noqa: ANN202
+        found = current_items().get(item_id)
+        if found is None:
+            return unknown()
+        url = str(found.get("url", ""))
+
+        def version() -> int | None:
+            """The PDF's version, so quotes and highlights match both views; best effort."""
+            try:
+                return pdf_version(ensure_pdf(store, item_id, url, fetch), arxiv_id(url) or "")
+            except Exception:  # noqa: BLE001 - without it the article is the latest one
+                return None
+
+        try:
+            row = ensure_article(store, item_id, url, fetch, version=version)
+        except ArticleError as exc:
+            status = 404 if exc.reason == "no_html" else 502
+            return JSONResponse({"reason": exc.reason}, status_code=status)
+        return {"html": row["html"], "title": row["title"], "version": row["version"]}
+
+    @app.post("/api/items/{item_id}/kindle", status_code=204)
+    def item_kindle(item_id: str):  # noqa: ANN202
+        found = current_items().get(item_id)
+        if found is None:
+            return unknown()
+        identifier = arxiv_id(str(found.get("url", ""))) or item_id
+        try:
+            send_to_kindle(store, item_id, identifier, env, mailer_factory)
+        except KindleError as exc:
+            if exc.reason == "not_configured":
+                return JSONResponse({"reason": exc.reason, "missing": exc.missing}, status_code=409)
+            status = 404 if exc.reason == "no_html" else 502
+            return JSONResponse({"reason": exc.reason}, status_code=status)
+        return Response(status_code=204)
+
     @app.get("/api/items/{item_id}/structure")
     def item_structure(item_id: str):  # noqa: ANN202
         found = current_items().get(item_id)
@@ -297,15 +352,14 @@ def create_app(
         if stored is None:
             return unknown()
         data, mime = stored
-        return Response(
-            data,
-            media_type=mime,
-            headers={
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": "inline",
-                "Cache-Control": "private, max-age=31536000, immutable",
-            },
-        )
+        headers = {
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, max-age=31536000, immutable",
+        }
+        if mime == "image/svg+xml":  # an SVG opened on its own must not run scripts
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        return Response(data, media_type=mime, headers=headers)
 
     @app.get("/api/items/{item_id}/highlights")
     def list_highlights(item_id: str):  # noqa: ANN202
@@ -317,7 +371,12 @@ def create_app(
     def add_highlight(item_id: str, body: HighlightIn):  # noqa: ANN202
         if item_id not in current_items():
             return unknown()
-        hid = store.add_highlight(item_id, body.page, body.color, body.text, body.rects)
+        page = body.page
+        if page is None and (paper := store.paper_text(item_id)):
+            page = _page_of(paper["pages"], body.text)
+        hid = store.add_highlight(
+            item_id, page, body.color, body.text, body.rects, body.prefix, body.suffix
+        )
         return next(h for h in store.highlights(item_id) if h["id"] == hid)
 
     @app.delete("/api/items/{item_id}/highlights/{highlight_id}")

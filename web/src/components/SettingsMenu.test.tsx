@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { onReaderViewChange, saveReaderView } from "../lib/readerView";
 import { CATALOGUE_SHORTCUTS, READER_SHORTCUTS } from "../lib/shortcuts";
 import { SettingsMenu } from "./SettingsMenu";
 
@@ -158,4 +159,30 @@ test("the reading speed of the voice is slow, normal or fast, normal by default 
   await userEvent.click(screen.getByRole("radio", { name: /^Slow/ }));
   expect(store.get("veille-tts-speed")).toBe("slow");
   Reflect.deleteProperty(window, "speechSynthesis");
+});
+
+test("on the reader the panel offers the reading view or the PDF, reading view first", async () => {
+  render(<SettingsMenu shortcuts={READER_SHORTCUTS} storage={storage} readerView />);
+  await userEvent.click(gear());
+  expect(screen.getByRole("radio", { name: "Vue lecture" })).toHaveProperty("checked", true);
+  await userEvent.click(screen.getByRole("radio", { name: "Vue PDF" }));
+  expect(memory.get("veille-reader-view")).toBe("pdf");
+  expect(screen.getByRole("radio", { name: "Vue PDF" })).toHaveProperty("checked", true);
+});
+
+test("the catalogue has no view choice", async () => {
+  await open(CATALOGUE_SHORTCUTS);
+  expect(screen.queryByRole("radio", { name: "Vue lecture" })).toBeNull();
+});
+
+test("the view choice follows a switch made elsewhere, and choosing the checked one applies it", async () => {
+  render(<SettingsMenu shortcuts={READER_SHORTCUTS} storage={storage} readerView />);
+  await userEvent.click(gear());
+  act(() => saveReaderView(storage, "pdf"));
+  expect(screen.getByRole("radio", { name: "Vue PDF" })).toHaveProperty("checked", true);
+  const heard = vi.fn();
+  const stop = onReaderViewChange(heard);
+  await userEvent.click(screen.getByRole("radio", { name: "Vue PDF" })); // already checked
+  expect(heard).toHaveBeenCalledWith("pdf");
+  stop();
 });

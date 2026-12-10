@@ -1,13 +1,16 @@
-"""The local `.env` file of the reader: it may only carry the Claude token (nothing that bills)."""
+"""The local `.env` file of the reader: the Claude token and the Kindle settings (nothing bills)."""
 
 import os
 import stat
 from collections.abc import MutableMapping
 from pathlib import Path
 
-# Only this key is ever taken from the file. ANTHROPIC_API_KEY and the provider switches would move
-# the reader off the subscription (and the reader refuses them), so they are never loaded.
-ALLOWED_KEYS = {"CLAUDE_CODE_OAUTH_TOKEN"}
+from veille_reader.kindle import KINDLE_KEYS
+
+# Only these keys are ever taken from the file. ANTHROPIC_API_KEY and the provider switches would
+# move the reader off the subscription (and the reader refuses them), so they are never loaded; the
+# SMTP and Kindle settings of "Send to Kindle" bill nothing.
+ALLOWED_KEYS = {"CLAUDE_CODE_OAUTH_TOKEN", *KINDLE_KEYS}
 
 
 def parse_env(text: str) -> dict[str, str]:

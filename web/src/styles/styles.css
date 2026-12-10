@@ -147,6 +147,11 @@ h1 {
 .card h2 a:hover {
   color: var(--accent);
 }
+.hook,
+.brief {
+  max-width: 68ch;
+  line-height: 1.6;
+}
 .hook {
   margin: 0 0 6px;
   overflow-wrap: anywhere;

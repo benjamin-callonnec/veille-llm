@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Rect } from "./lib/quote";
 
+/** A highlight: rects on its PDF page when made there; text and context when made in the article. */
 export interface Highlight {
   id: number;
-  page: number;
+  page: number | null;
   color: string;
   text: string;
-  rects: Rect[];
+  rects: Rect[] | null;
+  prefix: string | null;
+  suffix: string | null;
   created_at: string;
 }
 
-export type NewHighlight = Pick<Highlight, "page" | "color" | "text" | "rects">;
+export type NewHighlight = Pick<Highlight, "color" | "text"> &
+  Partial<Pick<Highlight, "page" | "rects" | "prefix" | "suffix">>;
 
 export interface HighlightsApi {
   list(item: string): Promise<Highlight[]>;
@@ -41,7 +45,9 @@ export const httpApi: HighlightsApi = {
   },
 };
 
-const sorted = (list: Highlight[]) => [...list].sort((a, b) => a.page - b.page || a.id - b.id);
+// like the server: by page, those without a page last
+const sorted = (list: Highlight[]) =>
+  [...list].sort((a, b) => (a.page ?? Infinity) - (b.page ?? Infinity) || a.id - b.id);
 
 export function useHighlights(itemId: string, api: HighlightsApi = httpApi) {
   const [highlights, setHighlights] = useState<Highlight[]>([]);
@@ -59,9 +65,9 @@ export function useHighlights(itemId: string, api: HighlightsApi = httpApi) {
   }, [itemId, api]);
 
   const add = useCallback(
-    async (page: number, color: string, text: string, rects: Rect[]) => {
+    async (body: NewHighlight) => {
       try {
-        const row = await api.add(itemId, { page, color, text, rects });
+        const row = await api.add(itemId, body);
         setHighlights((h) => sorted([...h, row]));
       } catch {
         setError(true);
