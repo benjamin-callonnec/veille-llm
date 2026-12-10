@@ -1197,8 +1197,12 @@ test("a figure arXiv could not convert opens in the PDF view", async () => {
   await userEvent.click(await screen.findByRole("button", { name: /voir dans le PDF/ }));
   const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
   await waitFor(() => expect(field.value).toBe("3"));
-  // the setting says PDF, so the gear brings the reading view back
+  // the setting says PDF, so the gear brings the reading view back; so does the bar, at the figure
   expect(localStorage.getItem("veille-reader-view")).toBe("pdf");
+  await userEvent.click(screen.getByRole("button", { name: "Revenir à la vue lecture" }));
+  expect(await screen.findByRole("button", { name: /voir dans le PDF/ })).toBeTruthy();
+  expect(localStorage.getItem("veille-reader-view")).toBe("lecture");
+  expect(screen.queryByRole("button", { name: "Revenir à la vue lecture" })).toBeNull();
 });
 
 test("a jump made while the article loads keeps the reader in the PDF", async () => {
