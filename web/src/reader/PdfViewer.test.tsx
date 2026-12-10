@@ -364,7 +364,7 @@ test("a click on the pages shows the toolbar, another hides it", async () => {
   const bar = () => document.querySelector(".pdf-toolbar")?.classList.contains("is-shown");
   expect(bar()).toBe(false);
   await userEvent.click(scroller());
-  expect(bar()).toBe(true);
+  await waitFor(() => expect(bar()).toBe(true));
   await userEvent.click(scroller());
-  expect(bar()).toBe(false);
+  await waitFor(() => expect(bar()).toBe(false));
 });

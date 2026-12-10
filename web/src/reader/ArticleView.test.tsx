@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ArticleView } from "./ArticleView";
@@ -310,7 +310,10 @@ test("a click on the paper shows the toolbar, another hides it; links and select
   await userEvent.click(screen.getByText("link"));
   expect(bar()).toBe(false);
   await userEvent.click(screen.getByText(/Body text/));
-  expect(bar()).toBe(true);
+  await waitFor(() => expect(bar()).toBe(true));
   await userEvent.click(screen.getByText(/Body text/));
+  await waitFor(() => expect(bar()).toBe(false));
+  await userEvent.dblClick(screen.getByText(/Body text/)); // selects a word: no change
+  await new Promise((r) => setTimeout(r, 300));
   expect(bar()).toBe(false);
 });

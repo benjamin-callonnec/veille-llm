@@ -168,7 +168,7 @@ export function ArticleView({
   const [approx, setApprox] = useState(false);
   const [headings, setHeadings] = useState<HTMLElement[]>([]);
   const [where, setWhere] = useState("");
-  const [tapped, onTap] = useTapToShow();
+  const tap = useTapToShow(html);
   // Where the reader is, for the toolbar: the section, the PDF page it matches (by position, an
   // estimate) and how far into the article, measured at the scroll and when the article changes.
   const locate = () => {
@@ -186,6 +186,15 @@ export function ArticleView({
     setWhere(parts.filter(Boolean).join(" · "));
   };
   useEffect(locate, [headings, pageCount]); // measured again for a new article
+  // and when the height changes without a scroll: figures loading, a pane resized
+  // biome-ignore lint/correctness/useExhaustiveDependencies: locate reads the latest headings
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !scroller.current || !root.current) return;
+    const observer = new ResizeObserver(() => locate());
+    observer.observe(scroller.current);
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, [headings, pageCount]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the headings change with the html
   useLayoutEffect(() => {
     setHeadings(Array.from(root.current?.querySelectorAll<HTMLElement>("h2, h3") ?? []));
@@ -256,8 +265,9 @@ export function ArticleView({
   );
   return (
     <div className="article-pane">
-      {/* hidden like the PDF's toolbar until the mouse reaches the top edge; a hint shows it */}
-      <div className={`article-toolbar pdf-toolbar${approx || tapped ? " is-shown" : ""}`}>
+      {/* hidden like the PDF's toolbar until the mouse reaches the top edge, a click on the
+          paper or a hint shows it */}
+      <div className={`article-toolbar pdf-toolbar${approx || tap.shown ? " is-shown" : ""}`}>
         <OutlineMenu source={outline} onGo={(i) => headings[i]?.scrollIntoView?.()} />
         {actions}
         {where && <span className="article-where muted">{where}</span>}
@@ -271,9 +281,10 @@ export function ArticleView({
         <article
           ref={root}
           className="article-view"
+          onMouseDown={tap.onMouseDown}
           onClick={(e) => {
             follow(e);
-            onTap(e);
+            tap.onClick(e);
           }}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}

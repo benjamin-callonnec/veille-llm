@@ -237,7 +237,7 @@ export function PdfViewer({
   onTargetDone,
   flashMs = FLASH_MS,
 }: Props) {
-  const [tapped, onTap] = useTapToShow();
+  const tap = useTapToShow(source);
   const scroller = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(loadZoom);
   const [sizes, setSizes] = useState<Record<number, PageInfo>>({});
@@ -403,7 +403,7 @@ export function PdfViewer({
 
   return (
     <div className="pdf-viewer">
-      <div className={tapped ? "pdf-toolbar is-shown" : "pdf-toolbar"}>
+      <div className={tap.shown ? "pdf-toolbar is-shown" : "pdf-toolbar"}>
         <label>
           Page
           <input
@@ -450,7 +450,8 @@ export function PdfViewer({
         onScroll={refreshWindow}
         onKeyDown={onKey}
         onMouseUp={reportSelection}
-        onClick={onTap}
+        onMouseDown={tap.onMouseDown}
+        onClick={tap.onClick}
         onKeyUp={(e) => e.shiftKey && reportSelection()}
       >
         <div className="pdf-canvas" style={{ height: totalHeight }}>
