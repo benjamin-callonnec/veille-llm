@@ -117,7 +117,8 @@ function selected(root: HTMLElement): ArticleSelection | null {
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
   const range = sel.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  const text = sel.toString().replace(/\s+/g, " ").trim();
+  // the range's text, like the context below and the search: hidden footnote text included
+  const text = range.toString().replace(/\s+/g, " ").trim();
   if (!text) return null;
   const around = document.createRange();
   around.selectNodeContents(root);
@@ -162,7 +163,13 @@ export function ArticleView({
     const link = (e.target as Element).closest?.('a[href^="#"]');
     if (!link || !root.current) return;
     e.preventDefault();
-    const id = decodeURIComponent(link.getAttribute("href")?.slice(1) ?? "");
+    const href = link.getAttribute("href")?.slice(1) ?? "";
+    let id = href;
+    try {
+      id = decodeURIComponent(href);
+    } catch {
+      // a malformed escape: the id as written
+    }
     root.current.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView?.();
   };
   const [approx, setApprox] = useState(false);
@@ -215,7 +222,9 @@ export function ArticleView({
     const marker = (target as Element).closest?.(".ltx_missing_image");
     if (!marker || !onOpenFigure || !root.current) return false;
     const height = root.current.scrollHeight;
-    const near = height > 0 ? (marker as HTMLElement).offsetTop / height : 0;
+    // from the article's top (offsetTop would count from a table cell holding the marker)
+    const top = marker.getBoundingClientRect().top - root.current.getBoundingClientRect().top;
+    const near = height > 0 ? top / height : 0;
     onOpenFigure(figureLabel(marker), Math.min(1, Math.max(0, near)));
     return true;
   };

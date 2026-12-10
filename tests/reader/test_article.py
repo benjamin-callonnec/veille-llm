@@ -254,3 +254,12 @@ def test_a_figure_that_fails_once_is_asked_again(store):
     html = ensure_article(store, "a1", URL, fetch)["html"]
     assert html.count("<img") == 1
     assert len(tries) == 2
+
+
+def test_an_old_article_stays_when_the_rebuild_cannot_fetch(store):
+    store.save_article("a1", "<p>Old</p>", "Title", 1, CLEANER_VERSION - 1)
+    down = FakeFetcher({PAGE_URL: OSError("offline")})
+    assert "Old" in ensure_article(store, "a1", URL, down)["html"]
+    gone = FakeFetcher({PAGE_URL: not_found(PAGE_URL)})
+    assert "Old" in ensure_article(store, "a1", URL, gone)["html"]
+    assert store.article("a1")["status"] == "ok"
