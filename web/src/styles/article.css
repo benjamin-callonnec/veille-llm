@@ -225,3 +225,40 @@
 .article-view [style*="--ltx-fg-color"] {
   color: oklch(from var(--ltx-fg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h);
 }
+/* Front matter: title and authors centred like the PDF; what a template puts before the title
+   (logos, links, notes) stays, quieter; LaTeXML's empty duplicate abstract is never shown */
+.article-view > :has(~ h1.ltx_title_document) {
+  color: var(--muted);
+  font-size: 0.85em;
+  text-align: center;
+}
+.article-view h1.ltx_title_document {
+  margin: 0.6em 0 0.5em;
+  font-size: 1.6em;
+  line-height: 1.25;
+  text-align: center;
+}
+.article-view .ltx_authors {
+  margin-bottom: 1.5em;
+  text-align: center;
+}
+.article-view .ltx_creator {
+  display: inline-block;
+  margin: 0 0.4em;
+  font-weight: 600;
+}
+.article-view .ltx_author_notes {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+}
+.article-view .ltx_contact_name {
+  display: none;
+}
+.article-view .ltx_abstract:not(:has(p)) {
+  display: none;
+}
+.article-view .ltx_title_abstract {
+  margin: 1.2em 0 0.4em;
+  font-size: 1.15em;
+}
