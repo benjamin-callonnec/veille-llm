@@ -39,6 +39,47 @@
   max-width: 100%;
   height: auto;
 }
+/* LaTeX tables: LaTeXML keeps booktabs rules and column alignment as ltx_* classes */
+.article-view table {
+  width: max-content;
+  margin: 1em auto;
+  border-collapse: collapse;
+  font-size: 0.95em;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.article-view td,
+.article-view th {
+  padding: 3px 10px;
+  vertical-align: baseline;
+}
+.article-view .ltx_border_t {
+  border-top: 1px solid var(--muted);
+}
+.article-view .ltx_border_tt {
+  border-top: 2px solid var(--fg);
+}
+.article-view .ltx_border_b {
+  border-bottom: 1px solid var(--muted);
+}
+.article-view .ltx_border_bb {
+  border-bottom: 2px solid var(--fg);
+}
+.article-view .ltx_border_l {
+  border-left: 1px solid var(--muted);
+}
+.article-view .ltx_border_r {
+  border-right: 1px solid var(--muted);
+}
+.article-view .ltx_align_left {
+  text-align: left;
+}
+.article-view .ltx_align_center {
+  text-align: center;
+}
+.article-view .ltx_align_right {
+  text-align: right;
+}
 .article-view figcaption {
   color: var(--muted);
   font-size: 0.95em;
