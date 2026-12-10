@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 2
+CLEANER_VERSION: int = 3
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -56,6 +56,10 @@ class _Cleaner(HTMLParser):
     def _dropping(self) -> bool:
         return any(dropped for _, _, dropped in self.stack)
 
+    def _only_in_drawings(self) -> bool:
+        """Dropped only by svg ancestors: a figure LaTeXML overlaid with TikZ labels."""
+        return all(name == "svg" for name, _, dropped in self.stack if dropped)
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self.done:
             return
@@ -67,6 +71,8 @@ class _Cleaner(HTMLParser):
         classes = set((dict(attrs).get("class") or "").split())
         dropped = tag in DROPPED_TAGS or bool(classes & DROPPED_CLASSES)
         emitted = not dropped and not self._dropping() and tag in ALLOWED_TAGS
+        if tag == "img" and not dropped and self._only_in_drawings():
+            emitted = True  # keep the picture of a drawing, never the drawing itself
         if emitted:
             emitted = self._emit_start(tag, attrs)
         if tag not in VOID_TAGS:
