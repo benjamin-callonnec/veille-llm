@@ -147,6 +147,7 @@ const setup = (
     reports?: () => Promise<ReportMeta[]>;
     favorites?: FavoritesApi;
     article?: (item: string) => Promise<Response>;
+    kindle?: (item: string) => Promise<Response>;
   } = {},
 ) => {
   const { api, rows } = fakeApi();
@@ -164,6 +165,7 @@ const setup = (
       reportsApi={opts.reports ?? (async () => [])}
       favoritesApi={opts.favorites ?? fakeFavorites()}
       articleApi={opts.article ?? noArticle}
+      kindleApi={opts.kindle ?? (async () => new Response(null, { status: 204 }))}
     />,
   );
   return { api, rows, open, chatSent: chat.sent, ...utils };
@@ -1115,4 +1117,51 @@ test("asking from the reading view clips the passage, never the question", async
   const sent = chatSent[0] as { text: string };
   expect(sent.text.length).toBeLessThanOrEqual(8000);
   expect(sent.text.endsWith(`\n\n${question}`)).toBe(true);
+});
+
+const KINDLE = "Envoyer à ma Kindle";
+
+test("the Kindle button waits for the article and is off when there is none", async () => {
+  setup();
+  const button = await screen.findByRole("button", { name: KINDLE });
+  await waitFor(() => expect(screen.getByText("Text of page 1")).toBeTruthy());
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+});
+
+test("sending to the Kindle disables the button, then confirms", async () => {
+  let answer: (r: Response) => void = () => {};
+  const kindle = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
+  setup({ article: anArticle, kindle });
+  await screen.findByText("Article body.");
+  const button = screen.getByRole("button", { name: KINDLE }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  await userEvent.click(button);
+  expect(kindle).toHaveBeenCalledWith("a1");
+  expect(button.disabled).toBe(true);
+  answer(new Response(null, { status: 204 }));
+  expect(
+    await screen.findByText("Envoyé. Amazon peut demander une confirmation par e-mail."),
+  ).toBeTruthy();
+  expect(button.disabled).toBe(false);
+});
+
+test("a Kindle send without settings names the missing keys", async () => {
+  const body = JSON.stringify({
+    reason: "not_configured",
+    missing: ["SMTP_PASSWORD", "KINDLE_TO"],
+  });
+  setup({ article: anArticle, kindle: async () => new Response(body, { status: 409 }) });
+  await screen.findByText("Article body.");
+  await userEvent.click(screen.getByRole("button", { name: KINDLE }));
+  expect(await screen.findByText(/SMTP_PASSWORD, KINDLE_TO/)).toBeTruthy();
+});
+
+test("a failed Kindle send says so", async () => {
+  setup({
+    article: anArticle,
+    kindle: async () => new Response('{"reason":"send_failed"}', { status: 502 }),
+  });
+  await screen.findByText("Article body.");
+  await userEvent.click(screen.getByRole("button", { name: KINDLE }));
+  expect(await screen.findByText(/L'envoi a échoué/)).toBeTruthy();
 });

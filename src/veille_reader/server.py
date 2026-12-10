@@ -2,8 +2,9 @@
 
 import asyncio
 import json
+import os
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 from starlette.requests import HTTPConnection
 
+from veille_llm.newsletter.smtp import Mailer, SmtpConfig, SmtpMailer
 from veille_reader import events
 from veille_reader.article import ArticleError, ensure_article
 from veille_reader.asking import ASK_TIMEOUT, MAX_REPLY, AskBroker
@@ -22,6 +24,7 @@ from veille_reader.citations import MIN_QUOTE_CHARS, normalise
 from veille_reader.compaction import Summarizer
 from veille_reader.events import AgentRunner
 from veille_reader.images import IMAGE_ID, ImageError, decode_images
+from veille_reader.kindle import KindleError, send_to_kindle
 from veille_reader.limits import AgentLimits
 from veille_reader.memory import MAX_NOTES, StoreMemory
 from veille_reader.paper import PaperError, load_paper
@@ -212,6 +215,8 @@ def create_app(
     ask_timeout: float = ASK_TIMEOUT,
     skills_dir: Path | None = None,
     skills_fetch: Fetcher | None = None,
+    env: Mapping[str, str] = os.environ,
+    mailer_factory: Callable[[SmtpConfig], Mailer] = SmtpMailer,
 ) -> FastAPI:
     loaded = {"items": _load_items(catalogue_path), "mtime": catalogue_path.stat().st_mtime_ns}
 
@@ -299,6 +304,21 @@ def create_app(
             status = 404 if exc.reason == "no_html" else 502
             return JSONResponse({"reason": exc.reason}, status_code=status)
         return {"html": row["html"], "title": row["title"], "version": row["version"]}
+
+    @app.post("/api/items/{item_id}/kindle", status_code=204)
+    def item_kindle(item_id: str):  # noqa: ANN202
+        found = current_items().get(item_id)
+        if found is None:
+            return unknown()
+        identifier = arxiv_id(str(found.get("url", ""))) or item_id
+        try:
+            send_to_kindle(store, item_id, identifier, env, mailer_factory)
+        except KindleError as exc:
+            if exc.reason == "not_configured":
+                return JSONResponse({"reason": exc.reason, "missing": exc.missing}, status_code=409)
+            status = 404 if exc.reason == "no_html" else 502
+            return JSONResponse({"reason": exc.reason}, status_code=status)
+        return Response(status_code=204)
 
     @app.get("/api/items/{item_id}/structure")
     def item_structure(item_id: str):  # noqa: ANN202

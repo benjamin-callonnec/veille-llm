@@ -66,6 +66,25 @@ const OPEN_ERRORS = {
   network: "The PDF could not be downloaded.",
 } as const;
 
+/** Asks the server to e-mail the paper's EPUB to the Kindle (a fetch by default). */
+export type KindleApi = (item: string) => Promise<Response>;
+
+const httpKindle: KindleApi = (item) =>
+  fetch(`/api/items/${encodeURIComponent(item)}/kindle`, { method: "POST" });
+
+const KINDLE_FAILED = "L'envoi a échoué, réessayez plus tard.";
+
+/** What the author reads after a send: 409 names the settings missing from `.env`. */
+async function kindleOutcome(response: Response): Promise<string> {
+  if (response.ok) return "Envoyé. Amazon peut demander une confirmation par e-mail.";
+  if (response.status === 409) {
+    const { missing = [] } = (await response.json().catch(() => ({}))) as { missing?: string[] };
+    return `Réglages manquants dans .env : ${missing.join(", ")}`;
+  }
+  if (response.status === 404) return "Ce papier n'a pas de version lisible à envoyer.";
+  return KINDLE_FAILED;
+}
+
 interface Props {
   itemId: string;
   load?: (id: string) => Promise<ReaderItem>;
@@ -82,6 +101,8 @@ interface Props {
   favoritesApi?: FavoritesApi;
   /** Where the reading view of the paper comes from (the API by default). */
   articleApi?: ArticleApi;
+  /** Where the paper is sent to the Kindle (the API by default). */
+  kindleApi?: KindleApi;
 }
 
 export function ReaderPage({
@@ -95,6 +116,7 @@ export function ReaderPage({
   reportsApi = listReports,
   favoritesApi = httpFavorites,
   articleApi,
+  kindleApi = httpKindle,
 }: Props) {
   const [item, setItem] = useState<ReaderItem | null>(null);
   const [error, setError] = useState<string | null>(
@@ -110,6 +132,14 @@ export function ReaderPage({
   const [notice, setNotice] = useState<string | null>(null);
   const { highlights, add, remove, error: saveError } = useHighlights(itemId, api);
   const article = useArticle(itemId, articleApi);
+  const [sendingKindle, setSendingKindle] = useState(false);
+  const sendToKindle = () => {
+    setSendingKindle(true);
+    kindleApi(itemId)
+      .then(kindleOutcome, () => KINDLE_FAILED)
+      .then(setNotice)
+      .finally(() => setSendingKindle(false));
+  };
   const [view, setView] = useState(() => loadReaderView(defaultStorage()));
   useEffect(() => onReaderViewChange(setView), []);
   // the reading view by default; the PDF when chosen or when the paper has no article
@@ -387,6 +417,13 @@ export function ReaderPage({
             pressed={favorite}
             onClick={() => toggleFavorite.current()}
           />
+          <button
+            type="button"
+            disabled={sendingKindle || article.state !== "ready"}
+            onClick={sendToKindle}
+          >
+            Envoyer à ma Kindle
+          </button>
         </div>
         <p className="hook">
           <strong>{item.hook}</strong>

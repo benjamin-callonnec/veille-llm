@@ -469,3 +469,70 @@ def test_svg_image_has_csp(client, tmp_path):
     assert response.headers["x-content-type-options"] == "nosniff"
     plain = client.get(f"/api/items/a1/images/{hashlib.sha256(png).hexdigest()}")
     assert "content-security-policy" not in plain.headers
+
+
+KINDLE_ENV = {
+    "SMTP_HOST": "smtp.example.org",
+    "SMTP_PORT": "587",
+    "SMTP_USER": "you@example.org",
+    "SMTP_PASSWORD": "hunter2-secret",
+    "KINDLE_TO": "name@kindle.example.org",
+}
+
+
+def kindle_client(tmp_path, catalogue, env, send=None):
+    sent = []
+
+    class Mailer:
+        def __init__(self, config):
+            self.config = config
+
+        def send(self, message):
+            if send is not None:
+                send(message)
+            sent.append(message)
+
+    store = ReaderStore(tmp_path / "data")
+    store.save_article("a1", "<h1>Paper</h1><p>Body</p>", "Paper", 1, 1)
+    app = create_app(tmp_path / "data", catalogue, env=env, mailer_factory=Mailer)
+    return TestClient(app, base_url="http://127.0.0.1:8765"), sent
+
+
+def test_kindle_endpoint_sends_the_epub(tmp_path, catalogue):
+    client, sent = kindle_client(tmp_path, catalogue, KINDLE_ENV)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 204
+    assert len(sent) == 1
+    assert next(sent[0].iter_attachments()).get_filename() == "2401.01234.epub"
+
+
+def test_kindle_endpoint_not_configured_409(tmp_path, catalogue):
+    env = {k: v for k, v in KINDLE_ENV.items() if k not in {"KINDLE_TO", "SMTP_PASSWORD"}}
+    client, sent = kindle_client(tmp_path, catalogue, env)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 409
+    assert response.json() == {
+        "reason": "not_configured",
+        "missing": ["SMTP_PASSWORD", "KINDLE_TO"],
+    }
+    assert sent == []
+
+
+def test_kindle_endpoint_no_html_404(tmp_path, catalogue):
+    client, _ = kindle_client(tmp_path, catalogue, KINDLE_ENV)
+    assert client.post("/api/items/b1/kindle").json() == {"reason": "no_html"}
+    assert client.post("/api/items/b1/kindle").status_code == 404
+    assert client.post("/api/items/nope/kindle").status_code == 404
+
+
+def test_kindle_endpoint_send_failed_502_leaks_nothing(tmp_path, catalogue, caplog):
+    def refuse(message):
+        raise OSError(f"refused {KINDLE_ENV['KINDLE_TO']} from {KINDLE_ENV['SMTP_USER']}")
+
+    client, _ = kindle_client(tmp_path, catalogue, KINDLE_ENV, send=refuse)
+    response = client.post("/api/items/a1/kindle")
+    assert response.status_code == 502
+    assert response.json() == {"reason": "send_failed"}
+    for secret in (KINDLE_ENV["KINDLE_TO"], KINDLE_ENV["SMTP_USER"], KINDLE_ENV["SMTP_PASSWORD"]):
+        assert secret not in response.text
+        assert secret not in caplog.text
