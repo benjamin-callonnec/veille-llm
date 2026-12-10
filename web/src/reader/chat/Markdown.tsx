@@ -18,6 +18,8 @@ interface Props {
 const CITE =
   /\[p\.(\d+)(?:\s*[:,]?\s*(?:["“«]([^"”»\]]*)["”»]|([Ff][Ii][Gg][Uu][Rr][Ee]|[Ff][Ii][Gg]\.?|[Tt][Aa][Bb][Ll][Ee])\s*(\d{1,3}(?:\.\d{1,3})?)))?\s*\]/g;
 const MAX_QUOTE = 300;
+// \(…\) and \[…\] become $…$ and $$…$$ for remark-math; code spans and fences stay as written
+const LATEX = /(```[\s\S]*?```|`[^`\n]*`)|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)/g;
 const MIN_QUOTE_CHARS = 8;
 
 interface Cite {
@@ -62,19 +64,23 @@ function codeText(node: unknown): string {
 /** Safe Markdown: raw HTML is text, only http(s) links, no remote images, [p.N] becomes a chip. */
 export function Markdown({ text, citations = [], onCite }: Props) {
   const cites: Cite[] = [];
-  const source = text.replace(CITE, (_m, n: string, q?: string, kind?: string, num?: string) => {
-    const quote = (q ?? "").trim();
-    const label: Label | undefined =
-      kind && num
-        ? { kind: kind.toLowerCase() === "table" ? "table" : "figure", number: num }
-        : undefined;
-    cites.push({
-      page: Number(n),
-      quote: quote && quote.length <= MAX_QUOTE ? quote : undefined,
-      label,
+  const source = text
+    .replace(LATEX, (m, code?: string, block?: string, inline?: string) =>
+      code ? m : block !== undefined ? `\n$$\n${block}\n$$\n` : `$${inline}$`,
+    )
+    .replace(CITE, (_m, n: string, q?: string, kind?: string, num?: string) => {
+      const quote = (q ?? "").trim();
+      const label: Label | undefined =
+        kind && num
+          ? { kind: kind.toLowerCase() === "table" ? "table" : "figure", number: num }
+          : undefined;
+      cites.push({
+        page: Number(n),
+        quote: quote && quote.length <= MAX_QUOTE ? quote : undefined,
+        label,
+      });
+      return `[p.${n}](cite:${cites.length - 1})`;
     });
-    return `[p.${n}](cite:${cites.length - 1})`;
-  });
   const components: Components = {
     a({ href, children }: { href?: string; children?: ReactNode }) {
       if (href?.startsWith("cite:")) {
