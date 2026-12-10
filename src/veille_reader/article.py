@@ -82,44 +82,63 @@ def ensure_article(
     with _lock_for(identifier.replace("/", "_") + ".html"):
         if (row := _cached(store.article(item_id), now())) is not None:
             return row
-        urls = [html_url(identifier)]
-        wanted = None if _VERSIONED.search(identifier) or version is None else version()
-        if wanted is not None:  # the item url names no version: the PDF's one, else the latest
-            urls.insert(0, html_url(f"{identifier}v{wanted}"))
-        raw = url = None
-        for url in urls:
-            try:
-                raw = fetch(url)
-                break
-            except urllib.error.HTTPError as exc:
-                if exc.code != 404:
-                    raise ArticleError("fetch_failed") from exc
-            except Exception as exc:
+        # an article built by an older cleaner still reads: it stays when the rebuild cannot happen
+        stale = store.article(item_id)
+        stale = stale if stale and stale["status"] == "ok" else None
+        try:
+            return _build(store, item_id, identifier, fetch, version, keep=stale is not None)
+        except ArticleError:
+            if stale is None:
+                raise
+            return stale
+
+
+def _build(
+    store: ReaderStore,
+    item_id: str,
+    identifier: str,
+    fetch: Fetcher,
+    version: Callable[[], int | None] | None,
+    keep: bool,
+) -> dict:
+    """Fetch, clean and store the article; `keep`: an older one is stored, never mark it missing."""
+    urls = [html_url(identifier)]
+    wanted = None if _VERSIONED.search(identifier) or version is None else version()
+    if wanted is not None:  # the item url names no version: the PDF's one, else the latest
+        urls.insert(0, html_url(f"{identifier}v{wanted}"))
+    raw = url = None
+    for url in urls:
+        try:
+            raw = fetch(url)
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
                 raise ArticleError("fetch_failed") from exc
-        if raw is not None and not raw.strip():  # an empty 200 is a glitch, not a known absence
-            raise ArticleError("fetch_failed")
-        article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None
-        if article is None:
+        except Exception as exc:
+            raise ArticleError("fetch_failed") from exc
+    if raw is not None and not raw.strip():  # an empty 200 is a glitch, not a known absence
+        raise ArticleError("fetch_failed")
+    article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None
+    if article is None:
+        if not keep:
             store.mark_article_missing(item_id)
-            raise ArticleError("no_html")
-        with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
-            ids = list(
-                pool.map(lambda src: _store_image(store, item_id, src, fetch), article.images)
-            )
-        # a refusal under load (429, 503) is often passing: each missing figure is asked once more
-        ids = [
-            image_id or _store_image(store, item_id, src, fetch)
-            for image_id, src in zip(ids, article.images, strict=True)
-        ]
+        raise ArticleError("no_html")
+    with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
+        ids = list(pool.map(lambda src: _store_image(store, item_id, src, fetch), article.images))
+    # a refusal under load (429, 503) is often passing: each missing figure is asked once more
+    ids = [
+        image_id or _store_image(store, item_id, src, fetch)
+        for image_id, src in zip(ids, article.images, strict=True)
+    ]
 
-        def rewrite(match: re.Match) -> str:
-            index = int(match.group(1))
-            image_id = ids[index] if index < len(ids) else None
-            if image_id is None:
-                return ""
-            src = f"/api/items/{quote(item_id, safe='')}/images/{image_id}"
-            return f'<img src="{src}"{match.group(2)}>'
+    def rewrite(match: re.Match) -> str:
+        index = int(match.group(1))
+        image_id = ids[index] if index < len(ids) else None
+        if image_id is None:
+            return ""
+        src = f"/api/items/{quote(item_id, safe='')}/images/{image_id}"
+        return f'<img src="{src}"{match.group(2)}>'
 
-        html = _PLACEHOLDER_IMG.sub(rewrite, article.html)
-        store.save_article(item_id, html, article.title, article.version, CLEANER_VERSION)
-        return store.article(item_id)
+    html = _PLACEHOLDER_IMG.sub(rewrite, article.html)
+    store.save_article(item_id, html, article.title, article.version, CLEANER_VERSION)
+    return store.article(item_id)
