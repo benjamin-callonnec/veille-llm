@@ -20,7 +20,7 @@ import { openPdf } from "./pdf/pdfjsSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
 import { SelectionBox } from "./SelectionBox";
 import { type Caption, fetchCaptions, findCaption } from "./structureApi";
-import { type ArticleApi, useArticle } from "./useArticle";
+import { type ArticleApi, type ArticleState, useArticle } from "./useArticle";
 import { type Highlight, type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
 import { FileViewer } from "./viewer/FileViewer";
 import { listReports, type ReportMeta } from "./viewer/reportsApi";
@@ -44,6 +44,12 @@ export async function loadItem(id: string): Promise<ReaderItem> {
 const MAX_QUOTE_TEXT = 5000;
 const MAX_QUOTE_RECTS = 200;
 const MAX_HIGHLIGHT_TEXT = 5000;
+/** Why the Kindle button is off, by article state. */
+const KINDLE_UNAVAILABLE: Record<ArticleState["state"], string | undefined> = {
+  loading: "Article en cours de chargement",
+  missing: "Pas de version HTML pour ce papier",
+  ready: undefined,
+};
 const clip = (text: string) => text.slice(0, MAX_HIGHLIGHT_TEXT);
 const MAX_MESSAGE = 8000; // the server's cap on a chat message
 /** A question about a passage as one message: the passage is clipped to fit, never the question. */
@@ -329,11 +335,14 @@ export function ReaderPage({
     },
     [goTo, changePage, reading, pageCount],
   );
-  // the PDF view places a highlight by its rects, else by its text on its page
+  // the PDF view paints a highlight by its rects only: without them it is flagged, the row still
+  // jumps by its text on its page
   const missing = useMemo(
     () =>
       new Set(
-        reading ? articleMissing : highlights.filter((h) => h.page === null).map((h) => h.id),
+        reading
+          ? articleMissing
+          : highlights.filter((h) => h.page === null || h.rects === null).map((h) => h.id),
       ),
     [reading, articleMissing, highlights],
   );
@@ -420,6 +429,7 @@ export function ReaderPage({
           <button
             type="button"
             disabled={sendingKindle || article.state !== "ready"}
+            title={KINDLE_UNAVAILABLE[article.state]}
             onClick={sendToKindle}
           >
             Envoyer à ma Kindle

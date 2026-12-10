@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FLASH_MS } from "./lib/goto";
 import {
   type ArticleTarget,
@@ -126,6 +126,14 @@ export function ArticleView({
     return undo;
   }, [highlights, html, pageCount]);
   const report = () => root.current && onSelection?.(selected(root.current));
+  // An in-page link must not replace the reader's own url hash (#item=…&page=…).
+  const follow = (e: MouseEvent) => {
+    const link = (e.target as Element).closest?.('a[href^="#"]');
+    if (!link || !root.current) return;
+    e.preventDefault();
+    const id = decodeURIComponent(link.getAttribute("href")?.slice(1) ?? "");
+    root.current.querySelector(`#${CSS.escape(id)}`)?.scrollIntoView?.();
+  };
   const [approx, setApprox] = useState(false);
   const [headings, setHeadings] = useState<HTMLElement[]>([]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the headings change with the html
@@ -190,6 +198,7 @@ export function ArticleView({
         <article
           ref={root}
           className="article-view"
+          onClick={follow}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by the server

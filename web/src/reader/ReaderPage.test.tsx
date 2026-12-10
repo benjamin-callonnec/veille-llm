@@ -563,7 +563,7 @@ test("a highlight without stored rects goes to its page without error", async ()
   expect(document.querySelector("[data-flash]")).toBeNull();
 });
 
-test("a highlight made in the reading view goes to its page and text in the PDF", async () => {
+test("a highlight made in the reading view is flagged in the PDF, and goes to its page and text", async () => {
   setup({
     highlights: [
       {
@@ -579,7 +579,7 @@ test("a highlight made in the reading view goes to its page and text in the PDF"
     ],
   });
   await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
-  expect(screen.queryByText("introuvable dans cette vue")).toBeNull();
+  expect(screen.getByText("introuvable dans cette vue")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: /p\.2/ }));
   await waitFor(() =>
     expect(document.querySelector('[data-page="2"] [data-flash]')).not.toBeNull(),
@@ -1126,6 +1126,14 @@ test("the Kindle button waits for the article and is off when there is none", as
   const button = await screen.findByRole("button", { name: KINDLE });
   await waitFor(() => expect(screen.getByText("Text of page 1")).toBeTruthy());
   expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.getAttribute("title")).toBe("Pas de version HTML pour ce papier");
+});
+
+test("the Kindle button says the article is loading", async () => {
+  setup({ article: () => new Promise<Response>(() => {}) });
+  const button = await screen.findByRole("button", { name: KINDLE });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.getAttribute("title")).toBe("Article en cours de chargement");
 });
 
 test("sending to the Kindle disables the button, then confirms", async () => {

@@ -231,3 +231,14 @@ test("an old highlight found twice is painted where its page sits in the article
     vi.unstubAllGlobals();
   }
 });
+
+test("an in-page link scrolls to its target and keeps the reader's url hash", () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  window.location.hash = "#item=a1&page=3";
+  render(<ArticleView html={'<p><a href="#S2.SS1">2.1</a></p><h2 id="S2.SS1">Method</h2>'} />);
+  fireEvent.click(screen.getByText("2.1"));
+  expect(window.location.hash).toBe("#item=a1&page=3");
+  expect(scroll).toHaveBeenCalledTimes(1);
+  expect((scroll.mock.contexts[0] as Element).id).toBe("S2.SS1");
+});
