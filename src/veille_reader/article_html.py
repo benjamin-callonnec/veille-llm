@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 1
+CLEANER_VERSION: int = 2
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -14,7 +14,7 @@ HTML_TAGS = set(
     " blockquote pre code small".split()
 )
 MATH_TAGS = set(
-    "math semantics annotation mrow mi mo mn ms mtext mspace msub msup msubsup mfrac msqrt"
+    "math semantics mrow mi mo mn ms mtext mspace msub msup msubsup mfrac msqrt"
     " mroot mover munder munderover mtable mtr mtd mstyle mpadded mphantom menclose".split()
 )
 ALLOWED_TAGS = HTML_TAGS | MATH_TAGS
@@ -24,7 +24,8 @@ ATTRIBUTES = set(
     " encoding".split()
 )
 DROPPED_TAGS = set(
-    "script style iframe object embed form svg noscript template button annotation-xml".split()
+    "script style iframe object embed form svg noscript template button"
+    " annotation annotation-xml".split()
 )
 DROPPED_CLASSES = {"ltx_page_header", "ltx_page_footer", "ltx_role_report", "ltx_dates"}
 PAPER_ID = re.compile(r"/html/(\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v(\d+))?")

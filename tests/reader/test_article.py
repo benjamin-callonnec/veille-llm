@@ -132,6 +132,32 @@ def test_network_error_is_not_remembered(store):
     assert store.article("a1") is None
 
 
+@pytest.mark.parametrize("body", [b"", b"  \n\t"])
+def test_empty_page_is_not_remembered(store, body):
+    with pytest.raises(ArticleError) as error:
+        ensure_article(store, "a1", URL, FakeFetcher({PAGE_URL: body}))
+    assert error.value.reason == "fetch_failed"
+    assert store.article("a1") is None
+
+
+def test_svg_with_doctype_and_comment_is_kept(store):
+    svg = (
+        b'<?xml version="1.0" encoding="utf-8" standalone="no"?>\n'
+        b'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"\n'
+        b'  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n'
+        b"<!-- Created with matplotlib (https://matplotlib.org/) -->\n"
+        b'<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+    )
+    fetch = FakeFetcher(
+        {
+            PAGE_URL: page("<img src='https://arxiv.org/html/2401.01234/x1.svg'>"),
+            "https://arxiv.org/html/2401.01234/x1.svg": svg,
+        }
+    )
+    ensure_article(store, "a1", URL, fetch)
+    assert store.image("a1", hashlib.sha256(svg).hexdigest()) == (svg, "image/svg+xml")
+
+
 def test_server_error_is_not_remembered(store):
     failure = urllib.error.HTTPError(PAGE_URL, 503, "Unavailable", None, None)
     with pytest.raises(ArticleError) as error:

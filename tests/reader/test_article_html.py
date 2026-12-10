@@ -19,7 +19,7 @@ def test_keeps_only_the_article():
     for text in ("Head", "Menu", "Foot"):
         assert text not in article.html
     assert article.title == "T"
-    assert CLEANER_VERSION == 1
+    assert CLEANER_VERSION == 2
 
 
 def test_keeps_structure_and_math():
@@ -33,6 +33,7 @@ def test_keeps_structure_and_math():
         "<table id='E1' class='ltx_equation'><tr><td>"
         "<math display='block'><semantics><mrow><mi>x</mi><mo>=</mo><mn>1</mn><mspace/></mrow>"
         "<annotation-xml encoding='MathML-Content'><ci>x1</ci><p>esc</p></annotation-xml>"
+        "<annotation encoding='application/x-tex'>x=\\frac{a}{b}</annotation>"
         "</semantics></math></td></tr></table></section>"
     )
     html = clean_article(page(body), BASE).html
@@ -53,6 +54,8 @@ def test_keeps_structure_and_math():
         assert fragment in html
     assert "x1" not in html
     assert "esc" not in html
+    assert "annotation" not in html
+    assert "frac" not in html
 
 
 def test_hostile_markup_is_dropped():

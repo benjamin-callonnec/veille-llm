@@ -128,6 +128,8 @@ def test_no_article_is_no_html(tmp_path):
         smtplib.SMTPRecipientsRefused({KINDLE: (550, b"no " + KINDLE.encode())}),
         smtplib.SMTPAuthenticationError(535, f"bad login for {SENDER}".encode()),
         OSError(f"connection to {SENDER} refused"),
+        UnicodeEncodeError("ascii", "pässword", 1, 2, "ordinal not in range(128)"),
+        ValueError(f"bad address {KINDLE}"),
     ],
 )
 def test_send_failure_leaks_no_address(store, caplog, error):
@@ -140,3 +142,9 @@ def test_send_failure_leaks_no_address(store, caplog, error):
     for secret in (SENDER, KINDLE, ENV["SMTP_PASSWORD"]):
         assert secret not in caplog.text
         assert secret not in str(caught.value)
+
+
+def test_old_style_identifier_gives_a_flat_filename(store):
+    mailer = FakeMailer()
+    send_to_kindle(store, "a1", "hep-th/0101001", ENV, mailer)
+    assert next(mailer.sent[0].iter_attachments()).get_filename() == "hep-th_0101001.epub"

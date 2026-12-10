@@ -55,13 +55,14 @@ def send_to_kindle(
         epub = epub_for(store, item_id, identifier)
     except EpubError as exc:
         raise KindleError(exc.reason) from None
-    message = kindle_message(epub, f"{identifier}.epub", config.user, env["KINDLE_TO"])
+    filename = identifier.replace("/", "_") + ".epub"  # old-style ids: hep-th/0101001
     try:
+        message = kindle_message(epub, filename, config.user, env["KINDLE_TO"])
         mailer = mailer_factory(config)
         managed = mailer if isinstance(mailer, AbstractContextManager) else nullcontext(mailer)
         with managed:
             mailer.send(message)
-    except (smtplib.SMTPException, OSError, RecipientRefused) as exc:
+    except (smtplib.SMTPException, OSError, RecipientRefused, UnicodeError, ValueError) as exc:
         # SMTP errors can echo addresses: the class name only, and no chained exception
         log.warning("Kindle send failed (%s)", type(exc).__name__)
         raise KindleError("send_failed") from None

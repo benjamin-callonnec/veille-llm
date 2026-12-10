@@ -16,7 +16,10 @@ RETRY_AFTER = timedelta(days=7)
 MAX_IMAGE_BYTES_ARTICLE = 10 * 1024 * 1024
 # The cleaner emits `src` first on every kept <img>, and escapes text, so this only matches its own.
 _PLACEHOLDER_IMG = re.compile(r'<img src="\{\{img:(\d+)\}\}"([^>]*)>')
-_SVG = re.compile(rb"^\s*(?:<\?xml[^>]*\?>\s*)?<svg[\s>]")
+# matplotlib SVGs open with an XML prolog, a DOCTYPE and a comment before the root element.
+_SVG = re.compile(
+    rb"^\s*(?:<\?xml[^>]*\?>\s*)?(?:<!DOCTYPE[^>]*>\s*)?(?:<!--.*?-->\s*)*<svg[\s>]", re.DOTALL
+)
 
 
 class ArticleError(Exception):
@@ -82,6 +85,8 @@ def ensure_article(
             raw = None
         except Exception as exc:
             raise ArticleError("fetch_failed") from exc
+        if raw is not None and not raw.strip():  # an empty 200 is a glitch, not a known absence
+            raise ArticleError("fetch_failed")
         article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None
         if article is None:
             store.mark_article_missing(item_id)
