@@ -12,6 +12,7 @@ const CONTROLS =
 export function useTapToShow(reset: unknown) {
   const [shown, setShown] = useState(false);
   const selected = useRef(false);
+  const toggled = useRef(false); // by the last single click, so a double-click undoes only that
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts with it hidden
   useEffect(() => setShown(false), [reset]);
   const counts = (e: MouseEvent) => {
@@ -22,12 +23,13 @@ export function useTapToShow(reset: unknown) {
     selected.current = Boolean(window.getSelection()?.toString());
   };
   const onClick = (e: MouseEvent) => {
-    if (e.detail !== 1 || !counts(e) || selected.current) return;
-    if (window.getSelection()?.toString()) return;
-    setShown((s) => !s);
+    if (e.detail !== 1) return;
+    toggled.current = counts(e) && !selected.current && !window.getSelection()?.toString();
+    if (toggled.current) setShown((s) => !s);
   };
-  const onDoubleClick = (e: MouseEvent) => {
-    if (counts(e)) setShown((s) => !s); // the first click of a double-click toggled: undo it
+  const onDoubleClick = () => {
+    if (toggled.current) setShown((s) => !s); // its first click toggled: undo it
+    toggled.current = false;
   };
   return { shown, onMouseDown, onClick, onDoubleClick };
 }
