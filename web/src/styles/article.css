@@ -41,3 +41,12 @@
   color: var(--muted);
   font-size: 0.95em;
 }
+.article-hint {
+  align-self: center;
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+/* a place the reader jumped to, for a moment (the CSS Custom Highlight API) */
+::highlight(flash) {
+  background-color: color-mix(in srgb, var(--accent) 35%, transparent);
+}

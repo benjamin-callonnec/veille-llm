@@ -5,7 +5,7 @@ import type { Highlight } from "./useHighlights";
 
 interface Props {
   highlights: Highlight[];
-  onGo(page: number, rects: Rect[]): void;
+  onGo(page: number, rects: Rect[], text: string): void;
   onRemove(id: number): void;
 }
 
@@ -53,7 +53,11 @@ export function HighlightsStrip({ highlights, onGo, onRemove }: Props) {
             {shown.map((h) => (
               <li key={h.id}>
                 <span className={`hl-dot hl-${h.color}`} aria-hidden="true" />
-                <button type="button" className="hl-row-text" onClick={() => onGo(h.page, h.rects)}>
+                <button
+                  type="button"
+                  className="hl-row-text"
+                  onClick={() => onGo(h.page, h.rects, h.text)}
+                >
                   <span className="hl-page">p.{h.page}</span>
                   <span className="hl-quote">{h.text}</span>
                 </button>

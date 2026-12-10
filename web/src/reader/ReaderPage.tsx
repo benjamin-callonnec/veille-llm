@@ -13,6 +13,7 @@ import { useChat } from "./chat/useChat";
 import { HighlightsStrip } from "./HighlightsStrip";
 import { parseHash, writeHash } from "./lib/anchor";
 import type { Rect } from "./lib/quote";
+import type { ArticleTarget } from "./lib/textRange";
 import { PaneLayout } from "./PaneLayout";
 import { PdfViewer, type Selection, type Target } from "./PdfViewer";
 import { openPdf } from "./pdf/pdfjsSource";
@@ -97,11 +98,19 @@ export function ReaderPage({
   const [page, setPage] = useState(() => parseHash(window.location.hash).page ?? 1);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [target, setTarget] = useState<Target | null>(null);
+  const [articleTarget, setArticleTarget] = useState<ArticleTarget | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { highlights, add, remove, error: saveError } = useHighlights(itemId, api);
   const article = useArticle(itemId, articleApi);
   const [view, setView] = useState(() => loadReaderView(defaultStorage()));
   useEffect(() => onReaderViewChange(setView), []);
+  // the reading view by default; the PDF when chosen or when the paper has no article
+  const reading = view === "lecture" && article.state !== "missing";
+  // a jump waiting for the hidden view would fire when it shows again: drop it
+  useEffect(() => {
+    if (reading) setTarget(null);
+    else setArticleTarget(null);
+  }, [reading]);
   const { reports, reload } = useReports(itemId, reportsApi);
   const [viewerOpen, setViewerOpen] = useState(false);
   // once opened, the viewer stays mounted (hidden when closed): the slide is kept
@@ -206,13 +215,17 @@ export function ReaderPage({
     [itemId],
   );
 
-  // Every way back to the PDF: the page, and the exact place when we know it.
+  // Every way back to the paper, in the view shown: the page, and the exact place when we know it.
+  // The reading view has no pages: a quote or a label, else the page's share of the PDF.
+  const pageCount = source?.numPages;
   const goTo = useCallback(
-    (p: number, spec?: { rects?: Rect[]; quote?: string }) => {
+    (p: number, spec: { rects?: Rect[]; quote?: string; label?: string } = {}) => {
       changePage(p);
-      if (spec?.rects?.length || spec?.quote) setTarget({ page: p, ...spec, nonce: Date.now() });
+      const { rects, quote, label } = spec;
+      if (reading) setArticleTarget({ quote, label, page: p, pageCount, nonce: Date.now() });
+      else if (rects?.length || quote) setTarget({ page: p, rects, quote, nonce: Date.now() });
     },
-    [changePage],
+    [changePage, reading, pageCount],
   );
   // A figure or a table is placed from the structure of the paper, asked for on the first need.
   const captions = useRef<Promise<Caption[]> | null>(null);
@@ -223,6 +236,10 @@ export function ReaderPage({
   }, [itemId]);
   const cite = useCallback(
     (p: number, quote?: string, label?: Label) => {
+      if (reading) {
+        goTo(p, { quote, label: label && `${label.kind} ${label.number}` });
+        return;
+      }
       goTo(p, { quote });
       if (!label) return;
       const mine = moves.current;
@@ -234,7 +251,7 @@ export function ReaderPage({
         if (found && mine === moves.current) goTo(found.page, { rects: [found.rect] });
       });
     },
-    [goTo, itemId, captionsApi],
+    [goTo, itemId, captionsApi, reading],
   );
   const getCaptions = useCallback(() => {
     if (captions.current) return captions.current;
@@ -246,7 +263,10 @@ export function ReaderPage({
     });
     return asked;
   }, [captionsApi, itemId]);
-  const goToRects = useCallback((p: number, rects?: Rect[]) => goTo(p, { rects }), [goTo]);
+  const goToRects = useCallback(
+    (p: number, rects?: Rect[], text?: string) => goTo(p, { rects, quote: text }),
+    [goTo],
+  );
 
   const closeBox = () => {
     setSelection(null);
@@ -270,6 +290,7 @@ export function ReaderPage({
     );
   }
 
+  const strip = <HighlightsStrip highlights={highlights} onGo={goToRects} onRemove={remove} />;
   const pdfPane = source ? (
     <>
       <PdfViewer
@@ -281,18 +302,23 @@ export function ReaderPage({
         target={target ?? undefined}
         onTargetDone={() => setTarget(null)}
       />
-      <HighlightsStrip highlights={highlights} onGo={goToRects} onRemove={remove} />
+      {strip}
     </>
   ) : (
     <p className="muted">{item.has_pdf ? "Loading the PDF…" : "No PDF for this item"}</p>
   );
 
-  // the reading view by default; the PDF when chosen or when the paper has no article
-  const reading = view === "lecture" && article.state !== "missing";
   const paperPane = !reading ? (
     pdfPane
   ) : article.article ? (
-    <ArticleView html={article.article.html} />
+    <>
+      <ArticleView
+        html={article.article.html}
+        target={articleTarget ?? undefined}
+        onTargetDone={() => setArticleTarget(null)}
+      />
+      {strip}
+    </>
   ) : (
     <p className="muted">Loading the article…</p>
   );

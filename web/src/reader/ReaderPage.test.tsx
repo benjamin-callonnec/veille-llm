@@ -847,3 +847,79 @@ test("choosing the view in the settings switches it without a reload", async () 
   act(() => saveReaderView(null, "lecture"));
   expect(await screen.findByText("Article body.")).toBeTruthy();
 });
+
+// --- jumps in the reading view -------------------------------------------------------------
+
+const richArticle = async () =>
+  new Response(
+    JSON.stringify({
+      html:
+        "<h2>1 Intro</h2><p>We train a large <em>language</em> model on text.</p>" +
+        "<figure id='fig1'><figcaption>Figure 1: The plot.</figcaption></figure>",
+      title: "T",
+      version: "v",
+    }),
+    { status: 200 },
+  );
+
+const articleScroll = () => {
+  const scrollTo = vi.fn();
+  Element.prototype.scrollTo = scrollTo as unknown as Element["scrollTo"];
+  Range.prototype.getBoundingClientRect = () => ({ top: 500 }) as DOMRect;
+  return scrollTo;
+};
+
+const citeIn = async (name: string) => {
+  await screen.findByText(/We train a large/);
+  await userEvent.type(await screen.findByRole("textbox", { name: "Message" }), "Where?{Enter}");
+  await userEvent.click(await screen.findByRole("button", { name }));
+};
+
+test("in the reading view, a citation scrolls the article to its quote, and no PDF jump is left", async () => {
+  const scrollTo = articleScroll();
+  setup({ article: richArticle, reply: 'It says [p.3 "large language model"]' });
+  await citeIn("p.3");
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+  act(() => saveReaderView(null, "pdf"));
+  const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
+  expect(field.value).toBe("3");
+  await new Promise((r) => setTimeout(r, 50));
+  expect(document.querySelector("[data-flash]")).toBeNull();
+});
+
+test("in the reading view, a cited figure is found by its caption without asking the structure", async () => {
+  const scrollTo = articleScroll();
+  const captionsApi = vi.fn(async () => [] as Caption[]);
+  setup({ article: richArticle, reply: "See [p.2 Figure 1]", captionsApi });
+  await citeIn("p.2");
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+  expect(captionsApi).not.toHaveBeenCalled();
+});
+
+test("in the reading view, a quote not found goes to the page's share of the article", async () => {
+  const scrollTo = articleScroll();
+  setup({ article: richArticle, reply: 'It says [p.3 "nowhere in this article"]' });
+  await screen.findByText(/We train a large/);
+  await screen.findByRole("textbox", { name: "Message" });
+  await new Promise((r) => setTimeout(r, 20)); // the PDF has opened: its page count is known
+  await citeIn("p.3");
+  expect(await screen.findByText("Position approchée")).toBeTruthy();
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+});
+
+test("in the reading view, a highlight row goes to its text", async () => {
+  const scrollTo = articleScroll();
+  setup({
+    article: richArticle,
+    highlights: [
+      { id: 1, page: 2, color: "yellow", text: "large language model", rects: [], created_at: "x" },
+    ],
+  });
+  await screen.findByText(/We train a large/);
+  await userEvent.click(await screen.findByRole("button", { name: "Highlights (1)" }));
+  await userEvent.click(screen.getByRole("button", { name: /large language model/ }));
+  await waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
+  expect(screen.queryByText("Position approchée")).toBeNull();
+});

@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { IconButton } from "../components/Icon";
-import { firstRectTop, scrollTargetTop } from "./lib/goto";
+import { FLASH_MS, firstRectTop, scrollTargetTop } from "./lib/goto";
 import { locateQuote } from "./lib/locate";
 import { pageOffsets, visibleWindow } from "./lib/pages";
 import { type Quote, type Rect, toQuote } from "./lib/quote";
@@ -233,7 +233,7 @@ export function PdfViewer({
   highlights,
   target,
   onTargetDone,
-  flashMs = 3500,
+  flashMs = FLASH_MS,
 }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(loadZoom);

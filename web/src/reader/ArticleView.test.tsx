@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ArticleView } from "./ArticleView";
@@ -30,4 +30,65 @@ test("the outline lists the h2 and h3 headings and scrolls to one", async () => 
 test("no outline without headings", () => {
   render(<ArticleView html="<p>Only text.</p>" />);
   expect(screen.queryByRole("button", { name: "Outline" })).toBeNull();
+});
+
+const body = "<p>Intro.</p><p>We train a large <em>language</em> model on text.</p>";
+
+const scrollSpy = () => {
+  const scrollTo = vi.fn();
+  Element.prototype.scrollTo = scrollTo as unknown as Element["scrollTo"];
+  Range.prototype.getBoundingClientRect = () => ({ top: 500 }) as DOMRect;
+  return scrollTo;
+};
+
+test("a target quote is scrolled to a third of the viewport, then done", async () => {
+  vi.useFakeTimers();
+  try {
+    const scrollTo = scrollSpy();
+    const done = vi.fn();
+    render(
+      <ArticleView
+        html={body}
+        target={{ quote: "large language model", nonce: 1 }}
+        onTargetDone={done}
+      />,
+    );
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Position approchée")).toBeNull();
+    expect(done).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(3500));
+    expect(done).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("an unknown quote falls back to the page ratio with a hint", () => {
+  const scrollTo = scrollSpy();
+  Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+    configurable: true,
+    get: () => 1000,
+  });
+  render(
+    <ArticleView
+      html={body}
+      target={{ quote: "nowhere in this text", page: 3, pageCount: 5, nonce: 1 }}
+    />,
+  );
+  expect(scrollTo).toHaveBeenCalledWith({ top: 400 });
+  expect(screen.getByText("Position approchée")).toBeTruthy();
+});
+
+test("nothing to go to is done at once", () => {
+  const scrollTo = scrollSpy();
+  const done = vi.fn();
+  render(
+    <ArticleView
+      html={body}
+      target={{ quote: "nowhere in this text", nonce: 1 }}
+      onTargetDone={done}
+    />,
+  );
+  expect(scrollTo).not.toHaveBeenCalled();
+  expect(done).toHaveBeenCalledTimes(1);
 });
