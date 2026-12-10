@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { IconButton } from "../components/Icon";
+import { useTapToShow } from "../lib/tapToShow";
 import { FLASH_MS, firstRectTop, scrollTargetTop } from "./lib/goto";
 import { locateQuote } from "./lib/locate";
 import { pageOffsets, visibleWindow } from "./lib/pages";
@@ -236,6 +237,7 @@ export function PdfViewer({
   onTargetDone,
   flashMs = FLASH_MS,
 }: Props) {
+  const tap = useTapToShow(source);
   const scroller = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(loadZoom);
   const [sizes, setSizes] = useState<Record<number, PageInfo>>({});
@@ -401,7 +403,7 @@ export function PdfViewer({
 
   return (
     <div className="pdf-viewer">
-      <div className="pdf-toolbar">
+      <div className={tap.shown ? "pdf-toolbar is-shown" : "pdf-toolbar"}>
         <label>
           Page
           <input
@@ -448,6 +450,8 @@ export function PdfViewer({
         onScroll={refreshWindow}
         onKeyDown={onKey}
         onMouseUp={reportSelection}
+        onMouseDown={tap.onMouseDown}
+        onClick={tap.onClick}
         onKeyUp={(e) => e.shiftKey && reportSelection()}
       >
         <div className="pdf-canvas" style={{ height: totalHeight }}>

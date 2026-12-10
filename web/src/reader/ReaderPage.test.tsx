@@ -1223,3 +1223,17 @@ test("a paper without a PDF says its article is loading", async () => {
   });
   expect(await screen.findByText("Loading the article…")).toBeTruthy();
 });
+
+test("K sends the paper to the Kindle once the article is ready, never while typing", async () => {
+  const kindle = vi.fn(async () => new Response(null, { status: 204 }));
+  setup({ article: anArticle, kindle });
+  await screen.findByText("Article body.");
+  await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "k");
+  expect(kindle).not.toHaveBeenCalled();
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard("k");
+  expect(kindle).toHaveBeenCalledWith("a1");
+  expect(
+    await screen.findByText("Envoyé. Amazon peut demander une confirmation par e-mail."),
+  ).toBeTruthy();
+});

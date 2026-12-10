@@ -358,3 +358,13 @@ test("a target with empty rects flashes nothing and tells the parent", async () 
   await waitFor(() => expect(onTargetDone).toHaveBeenCalledTimes(1));
   expect(flashes()).toHaveLength(0);
 });
+
+test("a click on the pages shows the toolbar, another hides it", async () => {
+  setup();
+  const bar = () => document.querySelector(".pdf-toolbar")?.classList.contains("is-shown");
+  expect(bar()).toBe(false);
+  await userEvent.click(scroller());
+  await waitFor(() => expect(bar()).toBe(true));
+  await userEvent.click(scroller());
+  await waitFor(() => expect(bar()).toBe(false));
+});

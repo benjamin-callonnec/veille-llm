@@ -1,5 +1,7 @@
 /* The reading view of a paper (the article html of arXiv, sanitised by the server). */
 .article-pane {
+  position: relative; /* its hidden toolbar waits just above the top edge, clipped */
+  overflow: hidden;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -14,9 +16,17 @@
   background: var(--card);
 }
 .article-scroll {
+  position: relative; /* the headings' offsetTop, for "where am I" */
   flex: 1;
   overflow: auto;
   background: var(--bg);
+}
+.article-where {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .article-view {
   max-width: 68ch;

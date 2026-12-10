@@ -188,6 +188,8 @@ interface IconButtonProps {
   expanded?: boolean;
   /** A toggle that is on (read by screen readers and styled as active). */
   pressed?: boolean;
+  /** Its keyboard shortcut: shown in the tooltip and announced, never part of the name. */
+  shortcut?: string;
 }
 
 /** A quiet button that is only an icon: the name lives in aria-label and title. */
@@ -200,13 +202,15 @@ export function IconButton({
   size,
   expanded,
   pressed,
+  shortcut,
 }: IconButtonProps) {
   return (
     <button
       type="button"
       className={className ? `icon-btn ${className}` : "icon-btn"}
       aria-label={label}
-      title={label}
+      title={shortcut ? `${label} (${shortcut})` : label}
+      aria-keyshortcuts={shortcut}
       disabled={disabled}
       aria-expanded={expanded}
       aria-pressed={pressed}

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { ArticleView } from "./ArticleView";
@@ -283,4 +283,37 @@ test("a marker without a caption still opens the PDF; without a handler it is no
   expect(onOpenFigure).toHaveBeenCalledWith(null, 0);
   rerender(<ArticleView html={`${html} `} />);
   expect(screen.queryByRole("button", { name: /voir dans le PDF/ })).toBeNull();
+});
+
+test("the toolbar says where the reader is: section, approximate page, progress", () => {
+  const { container } = render(
+    <ArticleView
+      html={'<h2 id="S1">1 Intro</h2><p>a</p><h2 id="S2">2 Method</h2><p>b</p>'}
+      pageCount={10}
+    />,
+  );
+  const [first, second] = Array.from(container.querySelectorAll("h2"));
+  Object.defineProperty(first, "offsetTop", { value: 0 });
+  Object.defineProperty(second, "offsetTop", { value: 500 });
+  const scroller = container.querySelector(".article-scroll") as HTMLElement;
+  Object.defineProperty(scroller, "scrollHeight", { value: 1000 });
+  Object.defineProperty(scroller, "clientHeight", { value: 200 });
+  scroller.scrollTop = 600;
+  fireEvent.scroll(scroller);
+  expect(screen.getByText("2 Method · ≈ p. 7/10 · 75 %")).toBeTruthy();
+  expect(container.querySelector(".article-toolbar")?.className).toContain("pdf-toolbar");
+});
+
+test("a click on the paper shows the toolbar, another hides it; links and selections do not", async () => {
+  const { container } = render(<ArticleView html={'<p>Body text. <a href="#S1">link</a></p>'} />);
+  const bar = () => container.querySelector(".article-toolbar")?.classList.contains("is-shown");
+  await userEvent.click(screen.getByText("link"));
+  expect(bar()).toBe(false);
+  await userEvent.click(screen.getByText(/Body text/));
+  await waitFor(() => expect(bar()).toBe(true));
+  await userEvent.click(screen.getByText(/Body text/));
+  await waitFor(() => expect(bar()).toBe(false));
+  await userEvent.dblClick(screen.getByText(/Body text/)); // selects a word: no change
+  await new Promise((r) => setTimeout(r, 300));
+  expect(bar()).toBe(false);
 });

@@ -60,3 +60,10 @@ test("the extra class is kept", () => {
   render(<IconButton icon="more" label="More" onClick={() => {}} className="quiet" />);
   expect(screen.getByRole("button", { name: "More" }).className).toContain("quiet");
 });
+
+test("a shortcut shows in the tooltip and is announced, the name stays the label", () => {
+  render(<IconButton icon="ereader" label="Envoyer à ma Kindle" shortcut="K" />);
+  const button = screen.getByRole("button", { name: "Envoyer à ma Kindle" });
+  expect(button.getAttribute("title")).toBe("Envoyer à ma Kindle (K)");
+  expect(button.getAttribute("aria-keyshortcuts")).toBe("K");
+});

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTapToShow } from "../lib/tapToShow";
 import type { Label } from "./chat/events";
 import { FLASH_MS } from "./lib/goto";
 import {
@@ -166,6 +167,34 @@ export function ArticleView({
   };
   const [approx, setApprox] = useState(false);
   const [headings, setHeadings] = useState<HTMLElement[]>([]);
+  const [where, setWhere] = useState("");
+  const tap = useTapToShow(html);
+  // Where the reader is, for the toolbar: the section, the PDF page it matches (by position, an
+  // estimate) and how far into the article, measured at the scroll and when the article changes.
+  const locate = () => {
+    const box = scroller.current;
+    if (!box) return;
+    const section = headings.filter((h) => h.offsetTop <= box.scrollTop + 8).at(-1);
+    const middle = (box.scrollTop + box.clientHeight / 2) / Math.max(1, box.scrollHeight);
+    const room = box.scrollHeight - box.clientHeight;
+    const parts = [
+      section?.textContent?.trim(),
+      pageCount &&
+        `≈ p. ${Math.min(pageCount, Math.max(1, Math.ceil(middle * pageCount)))}/${pageCount}`,
+      `${room > 0 ? Math.round((100 * box.scrollTop) / room) : 100} %`,
+    ];
+    setWhere(parts.filter(Boolean).join(" · "));
+  };
+  useEffect(locate, [headings, pageCount]); // measured again for a new article
+  // and when the height changes without a scroll: figures loading, a pane resized
+  // biome-ignore lint/correctness/useExhaustiveDependencies: locate reads the latest headings
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined" || !scroller.current || !root.current) return;
+    const observer = new ResizeObserver(() => locate());
+    observer.observe(scroller.current);
+    observer.observe(root.current);
+    return () => observer.disconnect();
+  }, [headings, pageCount]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the headings change with the html
   useLayoutEffect(() => {
     setHeadings(Array.from(root.current?.querySelectorAll<HTMLElement>("h2, h3") ?? []));
@@ -236,20 +265,27 @@ export function ArticleView({
   );
   return (
     <div className="article-pane">
-      <div className="article-toolbar">
+      {/* hidden like the PDF's toolbar until the mouse reaches the top edge, a click on the
+          paper or a hint shows it */}
+      <div className={`article-toolbar pdf-toolbar${approx || tap.shown ? " is-shown" : ""}`}>
         <OutlineMenu source={outline} onGo={(i) => headings[i]?.scrollIntoView?.()} />
         {actions}
+        {where && <span className="article-where muted">{where}</span>}
         {approx && (
           <span role="status" className="article-hint muted">
             Position approchée
           </span>
         )}
       </div>
-      <div ref={scroller} className="article-scroll">
+      <div ref={scroller} className="article-scroll" onScroll={locate}>
         <article
           ref={root}
           className="article-view"
-          onClick={follow}
+          onMouseDown={tap.onMouseDown}
+          onClick={(e) => {
+            follow(e);
+            tap.onClick(e);
+          }}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}
           onKeyDown={(e) => {
