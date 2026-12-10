@@ -82,7 +82,7 @@ def ensure_article(
             raw = None
         except Exception as exc:
             raise ArticleError("fetch_failed") from exc
-        article = clean_article(raw.decode("utf-8", errors="replace"), url + "/") if raw else None
+        article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None
         if article is None:
             store.mark_article_missing(item_id)
             raise ArticleError("no_html")

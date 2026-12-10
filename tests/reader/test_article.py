@@ -155,3 +155,15 @@ def test_non_arxiv_item_is_no_html(store):
         ensure_article(store, "b1", "https://example.org/post", fetch)
     assert error.value.reason == "no_html"
     assert fetch.calls == []
+
+
+def test_relative_image_resolves_like_arxiv(store):
+    # arXiv serves /html/<id> with figures as `<id>v<n>/<file>`, relative to /html/
+    fetch = FakeFetcher(
+        {
+            PAGE_URL: page("<img src='2401.01234v1/x1.png'>"),
+            "https://arxiv.org/html/2401.01234v1/x1.png": PNG,
+        }
+    )
+    html = ensure_article(store, "a1", URL, fetch)["html"]
+    assert f"/api/items/a1/images/{hashlib.sha256(PNG).hexdigest()}" in html
