@@ -157,6 +157,9 @@ export function ReaderPage({
   const [figureBack, setFigureBack] = useState<Label | null>();
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
   useEffect(() => setFigureBack(undefined), [itemId]);
+  useEffect(() => {
+    if (view === "lecture") setFigureBack(undefined); // back by the gear: no stale way back
+  }, [view]);
   const openFigure = useCallback((label: Label | null, near: number) => {
     setPendingFigure({ label, near });
     setFigureBack(label);
