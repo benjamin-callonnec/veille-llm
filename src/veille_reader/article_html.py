@@ -23,9 +23,11 @@ ATTRIBUTES = set(
     "id class colspan rowspan alt display mathvariant stretchy fence separator lspace rspace"
     " encoding".split()
 )
-DROPPED_TAGS = set("script style iframe object embed form svg noscript template button".split())
+DROPPED_TAGS = set(
+    "script style iframe object embed form svg noscript template button annotation-xml".split()
+)
 DROPPED_CLASSES = {"ltx_page_header", "ltx_page_footer", "ltx_role_report", "ltx_dates"}
-ABS_VERSION = re.compile(r"arxiv\.org/abs/[\w./-]+?v(\d+)\b")
+PAPER_ID = re.compile(r"/html/(\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v(\d+))?")
 
 
 @dataclass(frozen=True)
@@ -73,11 +75,22 @@ class _Cleaner(HTMLParser):
 
     def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
         kept = [(name, value) for name, value in attrs if name in ATTRIBUTES and value is not None]
+        # Only LaTeXML classes, so a paper cannot apply the app's own CSS classes.
+        kept = [
+            (
+                name,
+                " ".join(c for c in value.split() if c.startswith("ltx_"))
+                if name == "class"
+                else value,
+            )
+            for name, value in kept
+        ]
+        kept = [(name, value) for name, value in kept if value or name != "class"]
         if tag == "img":
             src = dict(attrs).get("src")
             url = urljoin(self.base_url, src) if src else ""
             parts = urlsplit(url)
-            if parts.scheme != "https" or parts.hostname != "arxiv.org":
+            if parts.scheme != "https" or parts.netloc != "arxiv.org":
                 return False
             kept.insert(0, ("src", f"{{{{img:{len(self.images)}}}}}"))
             self.images.append(url)
@@ -123,6 +136,17 @@ class _Cleaner(HTMLParser):
             self.handle_endtag("article")
 
 
+def _version(raw: str, base_url: str) -> int | None:
+    """The version in base_url, else the one of the paper's own abs link (never a cited paper's)."""
+    paper = PAPER_ID.search(base_url)
+    if paper is None:
+        return None
+    if paper.group(2):
+        return int(paper.group(2))
+    own = re.search(rf"arxiv\.org/abs/{re.escape(paper.group(1))}v(\d+)\b", raw)
+    return int(own.group(1)) if own else None
+
+
 def clean_article(raw: str, base_url: str) -> CleanArticle | None:
     """Rebuild the first `<article>` of an arXiv HTML page; None when there is none."""
     cleaner = _Cleaner(base_url)
@@ -130,10 +154,10 @@ def clean_article(raw: str, base_url: str) -> CleanArticle | None:
     cleaner.close()
     if not cleaner.found:
         return None
-    version = ABS_VERSION.search(raw)
+    version = _version(raw, base_url)
     return CleanArticle(
         html="".join(cleaner.out),
         title=" ".join("".join(cleaner.title).split()),
         images=cleaner.images,
-        version=int(version.group(1)) if version else None,
+        version=version,
     )

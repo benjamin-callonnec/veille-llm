@@ -31,7 +31,9 @@ def test_keeps_structure_and_math():
         "<tbody><tr><td>c</td></tr></tbody></table>"
         "<figure id='F1'><figcaption>cap</figcaption></figure>"
         "<table id='E1' class='ltx_equation'><tr><td>"
-        "<math display='block'><mi>x</mi><mo>=</mo><mn>1</mn></math></td></tr></table></section>"
+        "<math display='block'><semantics><mrow><mi>x</mi><mo>=</mo><mn>1</mn><mspace/></mrow>"
+        "<annotation-xml encoding='MathML-Content'><ci>x1</ci><p>esc</p></annotation-xml>"
+        "</semantics></math></td></tr></table></section>"
     )
     html = clean_article(page(body), BASE).html
     for fragment in (
@@ -44,10 +46,13 @@ def test_keeps_structure_and_math():
         "<tbody><tr><td>c</td></tr></tbody></table>",
         '<figure id="F1"><figcaption>cap</figcaption></figure>',
         '<table id="E1" class="ltx_equation">',
-        '<math display="block"><mi>x</mi><mo>=</mo><mn>1</mn></math>',
+        '<math display="block"><semantics><mrow><mi>x</mi><mo>=</mo><mn>1</mn>'
+        "<mspace></mspace></mrow></semantics></math>",
         'href="https://example.org/x"',
     ):
         assert fragment in html
+    assert "x1" not in html
+    assert "esc" not in html
 
 
 def test_hostile_markup_is_dropped():
@@ -76,7 +81,8 @@ def test_text_is_escaped():
 def test_images_are_collected():
     body = (
         "<img src='x1.png' alt='Fig'><img src='https://evil.example.org/x.png'>"
-        "<img src='//arxiv.org.evil/y.png'>"
+        "<img src='//arxiv.org.evil/y.png'><img src='https://arxiv.org@evil.example/x.png'>"
+        "<img src='https://arxiv.org:1/x.png'>"
     )
     article = clean_article(page(body), BASE)
     assert article.images == ["https://arxiv.org/html/2401.00001v2/x1.png"]
@@ -92,10 +98,23 @@ def test_external_links_open_outside():
     assert '<a href="#S2">in</a>' in html
 
 
+def test_only_ltx_classes_are_kept():
+    html = clean_article(
+        page("<p class='modal-overlay ltx_para'>a</p><p class='app'>b</p>"), BASE
+    ).html
+    assert '<p class="ltx_para">a</p><p>b</p>' in html
+
+
 def test_version_is_read():
-    linked = page("<p>x</p>", outside="<a href='https://arxiv.org/abs/2401.00001v3'>abs</a>")
-    assert clean_article(linked, BASE).version == 3
-    assert clean_article(page("<p>x</p>"), BASE).version is None
+    unversioned = "https://arxiv.org/html/2401.00001/"
+    linked = page(
+        "<a href='https://arxiv.org/abs/2401.00001v3'>abs</a>",
+        outside="<a href='https://arxiv.org/abs/1111.11111v9'>cited</a>",
+    )
+    assert clean_article(linked, unversioned).version == 3
+    assert clean_article(linked, BASE).version == 2
+    assert clean_article(page("<p>x</p>"), unversioned).version is None
+    assert clean_article(linked, "https://example.org/").version is None
 
 
 def test_no_article_is_none():
