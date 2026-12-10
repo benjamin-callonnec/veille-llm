@@ -64,6 +64,7 @@ class _Xhtml(HTMLParser):
             if path is None:
                 return
             values["src"] = path
+            values.setdefault("alt", "")
         if tag == "math":
             values["xmlns"] = MATHML_NS
             self.has_math = True

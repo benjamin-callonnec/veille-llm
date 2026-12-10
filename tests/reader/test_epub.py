@@ -89,6 +89,8 @@ def test_xhtml_is_well_formed(epub):
     body = root.find(f"{XHTML}body")
     srcs = [img.get("src") for img in body.iter(f"{XHTML}img")]
     assert srcs == [f"images/{PNG_ID}.png", f"images/{SVG_ID}.svg"]
+    alts = [img.get("alt") for img in body.iter(f"{XHTML}img")]
+    assert alts == ["one", ""]
     assert "A\xa0b < c" in body.find(f".//{XHTML}p").text
     assert body.find(f".//{XHTML}br") is not None
     assert body.find(f".//{MATHML}math/{MATHML}mi").text == "x"
