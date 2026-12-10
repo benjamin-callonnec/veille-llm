@@ -155,3 +155,10 @@ def test_a_title_becomes_a_safe_file_name_and_an_untitled_paper_its_identifier(s
     send_to_kindle(store, "a1", "hep-th/0101001", ENV, mailer)
     assert mailer.sent[1]["Subject"] == "hep-th/0101001"
     assert next(mailer.sent[1].iter_attachments()).get_filename() == "hep-th_0101001.epub"
+
+
+def test_a_title_on_several_lines_is_one_subject_line(store):
+    store.save_article("a1", "<p>Body</p>", "Long\n  title", 1, 1)
+    mailer = FakeMailer()
+    send_to_kindle(store, "a1", "2401.01234", ENV, mailer)
+    assert mailer.sent[0]["Subject"] == "Long title"

@@ -64,7 +64,7 @@ def send_to_kindle(
     except EpubError as exc:
         raise KindleError(exc.reason) from None
     # the Kindle lists a mailed document by its file name or the subject: the paper's title
-    title = ((store.article(item_id) or {}).get("title") or "").strip()
+    title = " ".join(((store.article(item_id) or {}).get("title") or "").split())  # one line
     filename = (_file_name(title) or identifier.replace("/", "_")) + ".epub"  # hep-th/0101001
     try:
         message = kindle_message(
