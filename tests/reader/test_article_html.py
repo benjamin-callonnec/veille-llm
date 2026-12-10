@@ -1,0 +1,107 @@
+from veille_reader.article_html import CLEANER_VERSION, clean_article
+
+BASE = "https://arxiv.org/html/2401.00001v2/"
+
+
+def page(body: str, outside: str = "") -> str:
+    return f"<html><body>{outside}<article class='ltx_document'>{body}</article></body></html>"
+
+
+def test_keeps_only_the_article():
+    raw = (
+        "<html><body><header>Head</header><nav>Menu</nav>"
+        "<article class='ltx_document'><h1 class='ltx_title'>T</h1><p>Body</p></article>"
+        "<footer>Foot</footer></body></html>"
+    )
+    article = clean_article(raw, BASE)
+    assert article is not None
+    assert "<p>Body</p>" in article.html
+    for text in ("Head", "Menu", "Foot"):
+        assert text not in article.html
+    assert article.title == "T"
+    assert CLEANER_VERSION == 1
+
+
+def test_keeps_structure_and_math():
+    body = (
+        "<section id='S1'><h2>Intro</h2><h3>a</h3><h4>b</h4><h5>c</h5><h6>d</h6>"
+        "<p>Text <a href='https://example.org/x'>link</a></p>"
+        "<ul><li>u</li></ul><ol><li>o</li></ol>"
+        "<table id='T1'><thead><tr><th>h</th></tr></thead>"
+        "<tbody><tr><td>c</td></tr></tbody></table>"
+        "<figure id='F1'><figcaption>cap</figcaption></figure>"
+        "<table id='E1' class='ltx_equation'><tr><td>"
+        "<math display='block'><mi>x</mi><mo>=</mo><mn>1</mn></math></td></tr></table></section>"
+    )
+    html = clean_article(page(body), BASE).html
+    for fragment in (
+        '<section id="S1">',
+        "<h2>Intro</h2>",
+        "<h6>d</h6>",
+        "<ul><li>u</li></ul>",
+        "<ol><li>o</li></ol>",
+        '<table id="T1"><thead><tr><th>h</th></tr></thead>',
+        "<tbody><tr><td>c</td></tr></tbody></table>",
+        '<figure id="F1"><figcaption>cap</figcaption></figure>',
+        '<table id="E1" class="ltx_equation">',
+        '<math display="block"><mi>x</mi><mo>=</mo><mn>1</mn></math>',
+        'href="https://example.org/x"',
+    ):
+        assert fragment in html
+
+
+def test_hostile_markup_is_dropped():
+    body = (
+        "<p style='color:red'>ok</p><script>alert(1)</script><img src=x onerror=alert(1)>"
+        "<a href='javascript:alert(1)'>bad</a><style>p{}</style><iframe src='https://evil'></iframe>"
+        "<svg><script>alert(2)</script></svg><math href='javascript:x'><mi>y</mi></math>"
+        "<div class='ltx_page_footer'>gone</div>"
+    )
+    html = clean_article(page(body), BASE).html
+    for bad in ("script", "onerror", "javascript:", "<style", "<iframe", "style=", "alert", "gone"):
+        assert bad not in html
+    assert "<p>ok</p>" in html
+    assert "<a>bad</a>" in html
+    assert "<math><mi>y</mi></math>" in html
+
+
+def test_text_is_escaped():
+    body = "<p>a &lt; b &amp; \"c\"</p><span id='a&quot; onclick=&quot;x'>t</span>"
+    html = clean_article(page(body), BASE).html
+    assert "a &lt; b &amp; &quot;c&quot;" in html
+    assert 'id="a&quot; onclick=&quot;x"' in html
+    assert ' onclick="' not in html
+
+
+def test_images_are_collected():
+    body = (
+        "<img src='x1.png' alt='Fig'><img src='https://evil.example.org/x.png'>"
+        "<img src='//arxiv.org.evil/y.png'>"
+    )
+    article = clean_article(page(body), BASE)
+    assert article.images == ["https://arxiv.org/html/2401.00001v2/x1.png"]
+    assert 'src="{{img:0}}"' in article.html
+    assert 'alt="Fig"' in article.html
+    assert article.html.count("<img") == 1
+
+
+def test_external_links_open_outside():
+    body = "<a href='https://example.org'>out</a><a href='#S2'>in</a>"
+    html = clean_article(page(body), BASE).html
+    assert '<a href="https://example.org" rel="noopener noreferrer" target="_blank">out</a>' in html
+    assert '<a href="#S2">in</a>' in html
+
+
+def test_version_is_read():
+    linked = page("<p>x</p>", outside="<a href='https://arxiv.org/abs/2401.00001v3'>abs</a>")
+    assert clean_article(linked, BASE).version == 3
+    assert clean_article(page("<p>x</p>"), BASE).version is None
+
+
+def test_no_article_is_none():
+    assert clean_article("<html><body><p>nothing</p></body></html>", BASE) is None
+
+
+def test_unclosed_tags_are_closed():
+    html = clean_article("<article><p><em>open", BASE).html
+    assert html == "<p><em>open</em></p>"
