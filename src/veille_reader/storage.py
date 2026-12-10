@@ -10,7 +10,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from veille_reader.images import EXTENSIONS, IMAGE_ID, Image
+from veille_reader.images import ARTICLE_EXTENSIONS, IMAGE_ID, Image
 
 MIGRATIONS: list[str] = [
     """
@@ -141,6 +141,17 @@ MIGRATIONS: list[str] = [
         added_at TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE articles (
+        item_id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        html TEXT,
+        title TEXT,
+        version INTEGER,
+        cleaner INTEGER,
+        checked_at TEXT NOT NULL
+    );
+    """,
 ]
 MAX_VERSIONS = 50  # versions kept per report; older ones are purged
 MAX_HTML_CHARS = 400_000
@@ -208,7 +219,7 @@ class ReaderStore:
         with the conversation (a conversation can share an image with another one)."""
         folder = self.data_dir / "images" / _safe_name(item_id)
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{image.id}.{EXTENSIONS[image.mime]}"
+        path = folder / f"{image.id}.{ARTICLE_EXTENSIONS[image.mime]}"
         if not path.exists():
             path.write_bytes(image.data)
 
@@ -217,7 +228,7 @@ class ReaderStore:
         if not IMAGE_ID.fullmatch(image_id):
             return None
         folder = self.data_dir / "images" / _safe_name(item_id)
-        for mime, ext in EXTENSIONS.items():
+        for mime, ext in ARTICLE_EXTENSIONS.items():
             path = folder / f"{image_id}.{ext}"
             if path.is_file():
                 return path.read_bytes(), mime
@@ -597,6 +608,38 @@ class ReaderStore:
                 "INSERT OR REPLACE INTO paper_text (item_id, pages, outline, extracted_at)"
                 " VALUES (?, ?, ?, ?)",
                 (item_id, json.dumps(pages), json.dumps(outline), self._now()),
+            )
+
+    def article(self, item_id: str) -> dict | None:
+        """The cleaned HTML article of an item, or its `missing` marker, None if never checked."""
+        row = self._con.execute(
+            "SELECT status, html, title, version, cleaner, checked_at FROM articles"
+            " WHERE item_id = ?",
+            (item_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        keys = ("status", "html", "title", "version", "cleaner", "checked_at")
+        return dict(zip(keys, row, strict=True))
+
+    def save_article(
+        self, item_id: str, html: str, title: str, version: int | None, cleaner: int
+    ) -> None:
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO articles"
+                " (item_id, status, html, title, version, cleaner, checked_at)"
+                " VALUES (?, 'ok', ?, ?, ?, ?, ?)",
+                (item_id, html, title, version, cleaner, self._now()),
+            )
+
+    def mark_article_missing(self, item_id: str) -> None:
+        """Remember that no HTML version exists; `checked_at` dates the check for a later retry."""
+        with self._con:
+            self._con.execute(
+                "INSERT OR REPLACE INTO articles (item_id, status, checked_at)"
+                " VALUES (?, 'missing', ?)",
+                (item_id, self._now()),
             )
 
     def add_quiz(self, item_id: str, conversation_id: int | None, spec: dict) -> int:

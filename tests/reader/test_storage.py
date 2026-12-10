@@ -1,7 +1,9 @@
+import hashlib
 import sqlite3
 
 import pytest
 
+from veille_reader.images import Image
 from veille_reader.storage import MIGRATIONS, ReaderStore, StorageError
 
 
@@ -233,3 +235,45 @@ def test_a_stored_structure_is_only_given_back_to_the_same_extractor(tmp_path):
     store.save_paper_structure("a1", "x-2", {"pages": [1]})
     assert store.paper_structure("a1", "x-2") == {"pages": [1]}
     assert store.paper_structure("a1", "x-1") is None
+
+
+def test_article_round_trip(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    assert store.article("a") is None
+    store.save_article("a", "<p>body</p>", "Title", 2, 1)
+    article = store.article("a")
+    assert article["checked_at"]
+    del article["checked_at"]
+    assert article == {
+        "status": "ok",
+        "html": "<p>body</p>",
+        "title": "Title",
+        "version": 2,
+        "cleaner": 1,
+    }
+
+
+def test_missing_article_is_remembered(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    store.mark_article_missing("a")
+    first = store.article("a")
+    assert first["status"] == "missing" and first["html"] is None and first["checked_at"]
+    store.mark_article_missing("a")
+    assert store.article("a")["checked_at"] >= first["checked_at"]
+
+
+def test_save_article_replaces_missing(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    store.mark_article_missing("a")
+    store.save_article("a", "<p>x</p>", "T", None, 1)
+    article = store.article("a")
+    assert article["status"] == "ok" and article["html"] == "<p>x</p>"
+    assert article["version"] is None
+
+
+def test_svg_image_round_trip(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+    image_id = hashlib.sha256(svg).hexdigest()
+    store.save_image("a", Image(image_id, "image/svg+xml", svg))
+    assert store.image("a", image_id) == (svg, "image/svg+xml")
