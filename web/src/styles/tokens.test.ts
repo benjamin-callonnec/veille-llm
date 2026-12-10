@@ -18,3 +18,12 @@ test("the PDF pages are inverted in the dark themes only", () => {
   expect(rule(/:root\[data-theme="light"\]/)).toContain("--pdf-filter: none");
   expect(rule(/:root\[data-theme="dark"\]/)).toContain(`--pdf-filter: ${INVERT}`);
 });
+
+test("LaTeX text colours flip their lightness in the dark themes only", () => {
+  expect(rule(/^:root \{/m)).toContain("--ink-flip: 0");
+  expect(rule(/@media \(prefers-color-scheme: dark\) \{\s*:root \{\s*--pdf-filter/)).toContain(
+    "--ink-flip: 1",
+  );
+  expect(rule(/:root\[data-theme="light"\]/)).toContain("--ink-flip: 0");
+  expect(rule(/:root\[data-theme="dark"\]/)).toContain("--ink-flip: 1");
+});
