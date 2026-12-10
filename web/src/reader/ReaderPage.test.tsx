@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { FavoritesApi } from "../hooks/useFavorites";
+import { saveReaderView } from "../lib/readerView";
 import type { ChatApi, StoredMessage } from "./chat/api";
 import { FakeSource } from "./pdf/fakeSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
@@ -113,6 +114,18 @@ const fakeFavorites = (ids: string[] = []) => {
   return Object.assign(api, { state });
 };
 
+// Most tests are about the PDF: by default the paper has no reading view.
+const noArticle = async () => new Response('{"reason":"no_html"}', { status: 404 });
+const anArticle = async () =>
+  new Response(
+    JSON.stringify({
+      html: '<h2 id="S1">1 Intro</h2><p>Article body.</p>',
+      title: "T",
+      version: "v",
+    }),
+    { status: 200 },
+  );
+
 const setup = (
   opts: {
     open?: () => Promise<PdfSource>;
@@ -125,6 +138,7 @@ const setup = (
     captionsApi?: (item: string) => Promise<Caption[]>;
     reports?: () => Promise<ReportMeta[]>;
     favorites?: FavoritesApi;
+    article?: (item: string) => Promise<Response>;
   } = {},
 ) => {
   const { api, rows } = fakeApi();
@@ -141,6 +155,7 @@ const setup = (
       captionsApi={opts.captionsApi ?? (async () => opts.captions ?? [])}
       reportsApi={opts.reports ?? (async () => [])}
       favoritesApi={opts.favorites ?? fakeFavorites()}
+      articleApi={opts.article ?? noArticle}
     />,
   );
   return { api, rows, open, chatSent: chat.sent, ...utils };
@@ -791,4 +806,44 @@ test("S does nothing while the viewer covers the paper", async () => {
   await userEvent.keyboard("s");
   await new Promise((r) => setTimeout(r, 20));
   expect(favorites.state.ids).toEqual(["a1"]);
+});
+
+test("the reading view is shown when the paper has an article", async () => {
+  setup({ article: anArticle });
+  expect(await screen.findByText("Article body.")).toBeTruthy();
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+});
+
+test("the PDF is shown when the article is missing", async () => {
+  setup({ article: async () => new Response('{"reason":"fetch_failed"}', { status: 502 }) });
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("the PDF is shown when the preference is the PDF", async () => {
+  memory.set("veille-reader-view", "pdf");
+  setup({ article: anArticle });
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+});
+
+test("while the article loads, a loading state is shown and never the PDF", async () => {
+  let answer: (r: Response) => void = () => {};
+  setup({ article: () => new Promise<Response>((resolve) => (answer = resolve)) });
+  expect(await screen.findByText("Loading the article…")).toBeTruthy();
+  await new Promise((r) => setTimeout(r, 20)); // the PDF has had time to open
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+  answer(await anArticle());
+  expect(await screen.findByText("Article body.")).toBeTruthy();
+  expect(screen.queryByTestId("pdf-scroll")).toBeNull();
+});
+
+test("choosing the view in the settings switches it without a reload", async () => {
+  setup({ article: anArticle });
+  await screen.findByText("Article body.");
+  act(() => saveReaderView(null, "pdf"));
+  expect(await screen.findByText("Text of page 1")).toBeTruthy();
+  expect(screen.queryByText("Article body.")).toBeNull();
+  act(() => saveReaderView(null, "lecture"));
+  expect(await screen.findByText("Article body.")).toBeTruthy();
 });

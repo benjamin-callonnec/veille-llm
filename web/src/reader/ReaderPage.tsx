@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { type FavoritesApi, httpFavorites, useFavorites } from "../hooks/useFavorites";
 import { isTyping } from "../lib/platform";
+import { loadReaderView, onReaderViewChange } from "../lib/readerView";
+import { defaultStorage } from "../lib/theme";
 import { formatModel } from "../lib/time";
+import { ArticleView } from "./ArticleView";
 import { type ChatApi, httpChatApi } from "./chat/api";
 import { ChatPane } from "./chat/ChatPane";
 import type { Label } from "./chat/events";
@@ -16,6 +19,7 @@ import { openPdf } from "./pdf/pdfjsSource";
 import { PdfOpenError, type PdfSource } from "./pdf/source";
 import { SelectionBox } from "./SelectionBox";
 import { type Caption, fetchCaptions, findCaption } from "./structureApi";
+import { type ArticleApi, useArticle } from "./useArticle";
 import { type HighlightsApi, httpApi, useHighlights } from "./useHighlights";
 import { FileViewer } from "./viewer/FileViewer";
 import { listReports, type ReportMeta } from "./viewer/reportsApi";
@@ -69,6 +73,8 @@ interface Props {
   reportsApi?(item: string): Promise<ReportMeta[]>;
   /** Where the favorites are kept (the API by default). */
   favoritesApi?: FavoritesApi;
+  /** Where the reading view of the paper comes from (the API by default). */
+  articleApi?: ArticleApi;
 }
 
 export function ReaderPage({
@@ -81,6 +87,7 @@ export function ReaderPage({
   health = fetchHealth,
   reportsApi = listReports,
   favoritesApi = httpFavorites,
+  articleApi,
 }: Props) {
   const [item, setItem] = useState<ReaderItem | null>(null);
   const [error, setError] = useState<string | null>(
@@ -92,6 +99,9 @@ export function ReaderPage({
   const [target, setTarget] = useState<Target | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { highlights, add, remove, error: saveError } = useHighlights(itemId, api);
+  const article = useArticle(itemId, articleApi);
+  const [view, setView] = useState(() => loadReaderView(defaultStorage()));
+  useEffect(() => onReaderViewChange(setView), []);
   const { reports, reload } = useReports(itemId, reportsApi);
   const [viewerOpen, setViewerOpen] = useState(false);
   // once opened, the viewer stays mounted (hidden when closed): the slide is kept
@@ -277,6 +287,16 @@ export function ReaderPage({
     <p className="muted">{item.has_pdf ? "Loading the PDF…" : "No PDF for this item"}</p>
   );
 
+  // the reading view by default; the PDF when chosen or when the paper has no article
+  const reading = view === "lecture" && article.state !== "missing";
+  const paperPane = !reading ? (
+    pdfPane
+  ) : article.article ? (
+    <ArticleView html={article.article.html} />
+  ) : (
+    <p className="muted">Loading the article…</p>
+  );
+
   return (
     <div className="reader-shell">
       <header className="page-head reader-head">
@@ -305,7 +325,7 @@ export function ReaderPage({
         </p>
       )}
       <PaneLayout
-        pdf={pdfPane}
+        pdf={paperPane}
         chat={
           <ChatPane
             chat={chat}
