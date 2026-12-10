@@ -19,7 +19,7 @@ def test_keeps_only_the_article():
     for text in ("Head", "Menu", "Foot"):
         assert text not in article.html
     assert article.title == "T"
-    assert CLEANER_VERSION == 4
+    assert CLEANER_VERSION == 5
 
 
 def test_keeps_structure_and_math():
@@ -174,3 +174,10 @@ def test_prescripts_are_kept():
     assert result is not None
     assert "<mmultiscripts><mi>X</mi><none></none>" in result.html
     assert "<mprescripts></mprescripts>" in result.html
+
+
+def test_footnote_marks_take_the_focus():
+    body = "<p>Text<span class='ltx_note'><sup class='ltx_note_mark'>1</sup></span></p>"
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert '<sup class="ltx_note_mark" tabindex="0">1</sup>' in result.html

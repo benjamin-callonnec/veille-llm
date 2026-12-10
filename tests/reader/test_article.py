@@ -195,17 +195,30 @@ def test_relative_image_resolves_like_arxiv(store):
     assert f"/api/items/a1/images/{hashlib.sha256(PNG).hexdigest()}" in html
 
 
-def test_the_pdf_version_is_fetched_and_a_new_one_rebuilds(store):
+def test_the_pdf_version_is_fetched_only_when_the_cache_misses(store):
+    fetch = FakeFetcher({PAGE_URL + "v1": page("<p>First</p>")})
+    asked = []
+
+    def version():
+        asked.append(1)
+        return 1
+
+    assert "First" in ensure_article(store, "a1", URL, fetch, version=version)["html"]
+    assert ensure_article(store, "a1", URL, fetch, version=version)["version"] == 1
+    assert fetch.calls == [PAGE_URL + "v1"]
+    assert asked == [1]  # the cached article never reads the PDF again
+
+
+def test_a_missing_versioned_page_falls_back_to_the_latest(store):
     fetch = FakeFetcher(
-        {PAGE_URL + "v1": page("<p>First</p>"), PAGE_URL + "v2": page("<p>Second</p>")}
+        {PAGE_URL + "v1": not_found(PAGE_URL + "v1"), PAGE_URL: page("<p>Latest</p>")}
     )
-    assert "First" in ensure_article(store, "a1", URL, fetch, version=1)["html"]
-    assert ensure_article(store, "a1", URL, fetch, version=1)["version"] == 1
-    assert "Second" in ensure_article(store, "a1", URL, fetch, version=2)["html"]
-    assert fetch.calls == [PAGE_URL + "v1", PAGE_URL + "v2"]
+    row = ensure_article(store, "a1", URL, fetch, version=lambda: 1)
+    assert "Latest" in row["html"]
+    assert fetch.calls == [PAGE_URL + "v1", PAGE_URL]
 
 
 def test_a_versioned_item_url_wins_over_the_pdf_version(store):
     fetch = FakeFetcher({PAGE_URL + "v3": page("<p>Third</p>")})
-    row = ensure_article(store, "a1", URL + "v3", fetch, version=1)
+    row = ensure_article(store, "a1", URL + "v3", fetch, version=lambda: 1)
     assert "Third" in row["html"]

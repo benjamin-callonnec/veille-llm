@@ -6,7 +6,7 @@ from html import escape
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
-CLEANER_VERSION: int = 4
+CLEANER_VERSION: int = 5
 
 HTML_TAGS = set(
     "section div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table caption thead tbody tfoot"
@@ -106,6 +106,8 @@ class _Cleaner(HTMLParser):
             for name, value in kept
         ]
         kept = [(name, value) for name, value in kept if value or name != "class"]
+        if tag == "sup" and "ltx_note_mark" in dict(kept).get("class", "").split():
+            kept.append(("tabindex", "0"))  # a tap or Tab opens the footnote bubble
         if tag == "img":
             src = dict(attrs).get("src")
             url = urljoin(self.base_url, src) if src else ""

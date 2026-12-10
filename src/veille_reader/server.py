@@ -299,10 +299,14 @@ def create_app(
         if found is None:
             return unknown()
         url = str(found.get("url", ""))
-        try:  # the article of the PDF's version, so quotes and highlights match both views
-            version = pdf_version(ensure_pdf(store, item_id, url, fetch), arxiv_id(url) or "")
-        except PdfError:
-            version = None
+
+        def version() -> int | None:
+            """The PDF's version, so quotes and highlights match both views; best effort."""
+            try:
+                return pdf_version(ensure_pdf(store, item_id, url, fetch), arxiv_id(url) or "")
+            except Exception:  # noqa: BLE001 - without it the article is the latest one
+                return None
+
         try:
             row = ensure_article(store, item_id, url, fetch, version=version)
         except ArticleError as exc:

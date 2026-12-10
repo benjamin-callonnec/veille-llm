@@ -41,7 +41,8 @@ def pdf_version(pdf_path: Path, identifier: str) -> int | None:
         text = PdfReader(pdf_path).pages[0].extract_text() or ""
     except (OSError, PyPdfError, ValueError, KeyError, TypeError, IndexError):
         return None
-    match = re.search(rf"arXiv:\s*{re.escape(identifier)}v(\d+)", text)
+    # pypdf may split the rotated margin stamp with spaces or newlines
+    match = re.search(rf"arXiv:{re.escape(identifier)}v(\d+)", "".join(text.split()))
     return int(match.group(1)) if match else None
 
 

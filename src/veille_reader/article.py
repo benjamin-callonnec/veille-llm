@@ -51,13 +51,12 @@ def _store_image(store: ReaderStore, item_id: str, url: str, fetch: Fetcher) -> 
     return image.id
 
 
-def _cached(row: dict | None, now: datetime, version: int | None) -> dict | None:
+def _cached(row: dict | None, now: datetime) -> dict | None:
     """The row when it still answers, raising for a recent known absence; None to refetch."""
     if row is None:
         return None
     if row["status"] == "ok":
-        current = row["cleaner"] == CLEANER_VERSION and version in (None, row["version"])
-        return row if current else None
+        return row if row["cleaner"] == CLEANER_VERSION else None
     if now - datetime.fromisoformat(row["checked_at"]) < RETRY_AFTER:
         raise ArticleError("no_html")
     return None
@@ -69,30 +68,32 @@ def ensure_article(
     item_url: str,
     fetch: Fetcher = default_fetcher,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    version: int | None = None,
+    version: Callable[[], int | None] | None = None,
 ) -> dict:
-    """`version` is the one of the cached PDF, so the article says what the PDF says."""
+    """`version` gives the cached PDF's version, read only when the article must be fetched, so
+    the article says what the PDF says (the latest one when arXiv has no page for it)."""
     identifier = arxiv_id(item_url)
     if identifier is None:
         raise ArticleError("no_html")
-    if pinned := _VERSIONED.search(identifier):  # the item url names its version: it wins
-        version = int(pinned.group(1))
-    elif version is not None:
-        identifier = f"{identifier}v{version}"
-    if (row := _cached(store.article(item_id), now(), version)) is not None:
+    if (row := _cached(store.article(item_id), now())) is not None:
         return row
     with _lock_for(identifier.replace("/", "_") + ".html"):
-        if (row := _cached(store.article(item_id), now(), version)) is not None:
+        if (row := _cached(store.article(item_id), now())) is not None:
             return row
-        url = html_url(identifier)
-        try:
-            raw = fetch(url)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 404:
+        urls = [html_url(identifier)]
+        wanted = None if _VERSIONED.search(identifier) or version is None else version()
+        if wanted is not None:  # the item url names no version: the PDF's one, else the latest
+            urls.insert(0, html_url(f"{identifier}v{wanted}"))
+        raw = url = None
+        for url in urls:
+            try:
+                raw = fetch(url)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise ArticleError("fetch_failed") from exc
+            except Exception as exc:
                 raise ArticleError("fetch_failed") from exc
-            raw = None
-        except Exception as exc:
-            raise ArticleError("fetch_failed") from exc
         if raw is not None and not raw.strip():  # an empty 200 is a glitch, not a known absence
             raise ArticleError("fetch_failed")
         article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None

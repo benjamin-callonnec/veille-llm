@@ -83,6 +83,8 @@ def test_the_arxiv_stamp_gives_the_pdf_version(tmp_path):
         tmp_path, ["arXiv:2611.32884v1 [cs.AI] 28 Nov 2026\nLazy Agents", "2"], name="s.pdf"
     )
     assert pdf_version(stamped, "2611.32884") == 1
+    spaced = write(tmp_path, ["arXiv: 2611. 32884v 2 [cs.AI]"], name="sp.pdf")
+    assert pdf_version(spaced, "2611.32884") == 2  # pypdf may split the rotated stamp
     assert pdf_version(stamped, "2611.99999") is None  # a cited paper's stamp never counts
     assert pdf_version(write(tmp_path, name="u.pdf"), "2611.32884") is None
     bad = tmp_path / "bad.pdf"
