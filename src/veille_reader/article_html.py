@@ -88,7 +88,7 @@ class _Cleaner(HTMLParser):
                 self.stack.append((tag, False, False))
             return
         classes = set((dict(attrs).get("class") or "").split())
-        if not self._dropping():
+        if not self._dropping() and not self._in_drawing():  # html never breaks an svg open
             if tag == "object":
                 self._svg_object(attrs)
             elif tag == "img" and "ltx_missing_image" in classes:
@@ -134,8 +134,8 @@ class _Cleaner(HTMLParser):
     def _emit_svg(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
         def safe(value: str) -> bool:
             low = value.lower()
-            if "javascript:" in low or "expression(" in low:
-                return False
+            if "javascript:" in low or "expression(" in low or "\\" in value:
+                return False  # a CSS escape (u\rl) would hide a url() from the check below
             return "url(" not in low or bool(SVG_URL.fullmatch(value.strip()))
 
         kept = [(name, value) for name, value in self._kept(attrs, SVG_ATTRIBUTES) if safe(value)]

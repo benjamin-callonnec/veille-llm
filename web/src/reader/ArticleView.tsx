@@ -55,19 +55,22 @@ interface Props {
   onSelection?(selection: ArticleSelection | null): void;
   /** Buttons shown in the toolbar, after the outline. */
   actions?: ReactNode;
-  /** A figure arXiv could not convert: the reader shows it in the PDF. */
-  onOpenFigure?(label: Label): void;
+  /** A figure arXiv could not convert: its label (null when its caption names none) and where
+   * it sits in the article (0 to 1), so the reader shows it in the PDF. */
+  onOpenFigure?(label: Label | null, near: number): void;
 }
 
-const MISSING_TEXT = "Figure non convertie par arXiv — voir dans le PDF";
+const MISSING_LABEL = "Figure non convertie par arXiv — voir dans le PDF";
 
-/** "Figure 3.1" or "Table 2" from the caption of the figure holding `el`, null without one. */
+/** "Figure 3.1", "Figure A.2" or "Table S1" from the nearest figure caption that names one. */
 function figureLabel(el: Element): Label | null {
-  const caption = el.closest("figure")?.querySelector(":scope > figcaption")?.textContent ?? "";
-  const match = /^\s*(Figure|Fig\.?|Table)\s*(\d+(?:\.\d+)*)/i.exec(caption);
-  const [, kind = "", number = ""] = match ?? [];
-  if (!number) return null;
-  return { kind: /^tab/i.test(kind) ? "table" : "figure", number };
+  for (let fig = el.closest("figure"); fig; fig = fig.parentElement?.closest("figure") ?? null) {
+    const caption = fig.querySelector(":scope > figcaption")?.textContent ?? "";
+    const [, kind = "", number = ""] =
+      /^\s*(Figure|Fig\.?|Table)\s*((?:[A-Z]\.?)?\d+(?:\.\d+)*)/i.exec(caption) ?? [];
+    if (number) return { kind: /^tab/i.test(kind) ? "table" : "figure", number };
+  }
+  return null;
 }
 
 /** Flashes a range with the CSS Custom Highlight API, where the browser has it; returns the undo. */
@@ -166,17 +169,26 @@ export function ArticleView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the headings change with the html
   useLayoutEffect(() => {
     setHeadings(Array.from(root.current?.querySelectorAll<HTMLElement>("h2, h3") ?? []));
+    // the label is CSS (::after), so it never joins the article's text, quotes or speech
     for (const marker of root.current?.querySelectorAll(".ltx_missing_image") ?? []) {
-      marker.setAttribute("role", "button");
-      marker.setAttribute("tabindex", "0");
-      marker.textContent = MISSING_TEXT;
+      const attributes: [string, string][] = [
+        ["role", "button"],
+        ["tabindex", "0"],
+        ["aria-label", MISSING_LABEL],
+      ];
+      for (const [name, value] of attributes) {
+        if (onOpenFigure) marker.setAttribute(name, value);
+        else marker.removeAttribute(name);
+      }
     }
-  }, [html]);
+  }, [html, Boolean(onOpenFigure)]);
   const openFigure = (target: EventTarget) => {
     const marker = (target as Element).closest?.(".ltx_missing_image");
-    const label = marker && figureLabel(marker);
-    if (label) onOpenFigure?.(label);
-    return Boolean(marker);
+    if (!marker || !onOpenFigure || !root.current) return false;
+    const height = root.current.scrollHeight;
+    const near = height > 0 ? (marker as HTMLElement).offsetTop / height : 0;
+    onOpenFigure(figureLabel(marker), Math.min(1, Math.max(0, near)));
+    return true;
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new nonce restarts the jump
@@ -240,7 +252,9 @@ export function ArticleView({
           onClick={follow}
           onMouseUp={report}
           onKeyUp={(e) => e.shiftKey && report()}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && openFigure(e.target)}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && openFigure(e.target)) e.preventDefault();
+          }}
           // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitised by the server
           dangerouslySetInnerHTML={{ __html: html }}
         />

@@ -225,3 +225,24 @@ def test_footnote_marks_take_the_focus():
     result = clean_article(page(body), BASE)
     assert result is not None
     assert '<sup class="ltx_note_mark" tabindex="0">1</sup>' in result.html
+
+
+def test_css_escapes_never_reach_a_drawing():
+    body = (
+        "<svg><rect fill='u\\rl(https://evil.example/x#p)'"
+        " clip-path='u\\72 l(https://e/c#c)' x='1'/></svg>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.html == '<svg><rect x="1"></rect></svg>'
+
+
+def test_html_markers_never_land_inside_a_drawing():
+    body = (
+        "<svg><g><img class='ltx_missing_image'><object type='image/svg+xml' data='a.svg'></object>"
+        "<path d='M 0 0'/></g></svg>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.html == '<svg><g><path d="M 0 0"></path></g></svg>'
+    assert result.images == []

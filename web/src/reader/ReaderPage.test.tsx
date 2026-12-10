@@ -1171,7 +1171,7 @@ test("a failed Kindle send says so", async () => {
   expect(await screen.findByText(/L'envoi a échoué/)).toBeTruthy();
 });
 
-test("a figure arXiv could not convert opens in the PDF, for this session only", async () => {
+test("a figure arXiv could not convert opens in the PDF view", async () => {
   const withMissing = async () =>
     new Response(
       JSON.stringify({
@@ -1188,5 +1188,6 @@ test("a figure arXiv could not convert opens in the PDF, for this session only",
   await userEvent.click(await screen.findByRole("button", { name: /voir dans le PDF/ }));
   const field = (await screen.findByRole("spinbutton", { name: "Page" })) as HTMLInputElement;
   await waitFor(() => expect(field.value).toBe("3"));
-  expect(localStorage.getItem("veille-reader-view")).not.toBe("pdf");
+  // the setting says PDF, so the gear brings the reading view back
+  expect(localStorage.getItem("veille-reader-view")).toBe("pdf");
 });

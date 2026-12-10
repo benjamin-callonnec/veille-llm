@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { type FavoritesApi, httpFavorites, useFavorites } from "../hooks/useFavorites";
 import { isTyping } from "../lib/platform";
-import { loadReaderView, onReaderViewChange } from "../lib/readerView";
+import { loadReaderView, onReaderViewChange, saveReaderView } from "../lib/readerView";
 import { defaultStorage } from "../lib/theme";
 import { formatModel } from "../lib/time";
 import { type ArticleSelection, ArticleView } from "./ArticleView";
@@ -144,11 +144,11 @@ export function ReaderPage({
   useEffect(() => onReaderViewChange(setView), []);
   // the reading view by default; the PDF when chosen or when the paper has no article
   const reading = view === "lecture" && article.state !== "missing";
-  // a figure arXiv could not convert: the PDF for this session (the setting is left alone)
-  const [pendingFigure, setPendingFigure] = useState<Label | null>(null);
-  const openFigure = useCallback((label: Label) => {
-    setView("pdf");
-    setPendingFigure(label);
+  // a figure arXiv could not convert: the PDF view (saved, so the gear brings the reading back)
+  const [pendingFigure, setPendingFigure] = useState<{ label: Label | null; near: number }>();
+  const openFigure = useCallback((label: Label | null, near: number) => {
+    setPendingFigure({ label, near });
+    saveReaderView(defaultStorage(), "pdf");
   }, []);
   // a jump waiting for the hidden view would fire when it shows again: drop it
   useEffect(() => {
@@ -302,9 +302,13 @@ export function ReaderPage({
   );
   useEffect(() => {
     if (reading || !pendingFigure) return;
-    setPendingFigure(null);
-    cite(1, undefined, pendingFigure); // the captions put the PDF on the figure's page
-  }, [reading, pendingFigure, cite]);
+    setPendingFigure(undefined);
+    const { label, near } = pendingFigure;
+    // first where the figure sits in the article; its caption, once found, moves to it exactly
+    const p = pageCount ? Math.min(pageCount, Math.max(1, Math.ceil(near * pageCount))) : page;
+    if (label) cite(p, undefined, label);
+    else goTo(p, {});
+  }, [reading, pendingFigure, cite, goTo, pageCount, page]);
   const getCaptions = useCallback(() => {
     if (captions.current) return captions.current;
     const asked = captionsApi(itemId);
@@ -411,7 +415,7 @@ export function ReaderPage({
         pageCount={pageCount}
         highlights={highlights}
         onMissing={setArticleMissing}
-        onOpenFigure={openFigure}
+        onOpenFigure={item.has_pdf ? openFigure : undefined}
         onSelection={setArticleSelection}
         actions={
           <IconButton
