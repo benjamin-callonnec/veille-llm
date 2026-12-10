@@ -52,13 +52,17 @@
 ::highlight(flash) {
   background-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
-/* the reader's highlights, in the colours of the PDF ones */
+/* the reader's highlights, in the colours of the PDF ones; the pastel stays light in the dark
+   theme, so the text on it is always dark (light text on it is unreadable) */
 ::highlight(hl-yellow) {
   background-color: var(--hl-yellow);
+  color: #1c1c1a;
 }
 ::highlight(hl-green) {
   background-color: var(--hl-green);
+  color: #1c1c1a;
 }
 ::highlight(hl-red) {
   background-color: var(--hl-red);
+  color: #1c1c1a;
 }
