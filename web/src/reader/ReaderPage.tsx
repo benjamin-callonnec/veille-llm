@@ -197,20 +197,26 @@ export function ReaderPage({
   const chat = useChat(itemId, chatApi, undefined, onReport);
   const favorites = useFavorites(favoritesApi);
   const favorite = favorites.ids.has(itemId);
+  // the K key: only once there is an article to send, never twice at once
+  const kindleKey = useRef(() => {});
+  kindleKey.current = () => {
+    if (article.state === "ready" && !sendingKindle) sendToKindle();
+  };
   const toggleFavorite = useRef(() => {});
   toggleFavorite.current = () => void favorites.toggle(itemId);
   const viewerShown = useRef(viewerOpen);
   viewerShown.current = viewerOpen;
 
-  // S stars or unstars the paper, unless you are typing, holding a modifier, or the viewer
-  // covers the paper (the star would change out of sight)
+  // S stars or unstars the paper and K sends it to the Kindle, unless you are typing, holding a
+  // modifier, or the viewer covers the paper (the change would happen out of sight)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const other =
         e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.repeat || e.defaultPrevented;
-      if (e.key.toLowerCase() !== "s" || other || isTyping(e.target)) return;
-      if (viewerShown.current) return;
-      toggleFavorite.current();
+      if (other || isTyping(e.target) || viewerShown.current) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") toggleFavorite.current();
+      else if (key === "k") kindleKey.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
