@@ -1,10 +1,13 @@
+import hashlib
 import json
 import os
 
 import pytest
 from fastapi.testclient import TestClient
 
+from veille_reader.images import Image
 from veille_reader.server import create_app
+from veille_reader.storage import ReaderStore
 
 from .pdf_factory import make_pdf
 
@@ -380,3 +383,56 @@ def test_a_github_item_with_a_slash_in_its_id_can_be_a_favorite(tmp_path, calls)
     assert [f["item_id"] for f in client.get("/api/favorites").json()] == ["github:o/r"]
     assert client.delete("/api/favorites/github%3Ao%2Fr").status_code == 204
     assert client.get("/api/favorites").json() == []
+
+
+ARTICLE_PAGE = b"<html><body><article><h1>Paper</h1><p>Body</p></article></body></html>"
+
+
+def article_client(tmp_path, catalogue, answer):
+    def fetch(url):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    app = create_app(tmp_path / "data", catalogue, fetch=fetch)
+    return TestClient(app, base_url="http://127.0.0.1:8765")
+
+
+def test_article_endpoint_ok(tmp_path, catalogue):
+    response = article_client(tmp_path, catalogue, ARTICLE_PAGE).get("/api/items/a1/article")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["title"] == "Paper"
+    assert "<p>Body</p>" in body["html"]
+    assert set(body) == {"html", "title", "version"}
+
+
+def test_article_endpoint_no_html_404(client, tmp_path, catalogue):
+    assert client.get("/api/items/b1/article").json() == {"reason": "no_html"}
+    response = article_client(tmp_path, catalogue, b"<html></html>").get("/api/items/a1/article")
+    assert response.status_code == 404
+    assert response.json() == {"reason": "no_html"}
+    assert client.get("/api/items/nope/article").status_code == 404
+
+
+def test_article_endpoint_fetch_failed_502(tmp_path, catalogue):
+    response = article_client(tmp_path, catalogue, OSError("down")).get("/api/items/a1/article")
+    assert response.status_code == 502
+    assert response.json() == {"reason": "fetch_failed"}
+
+
+def test_svg_image_has_csp(client, tmp_path):
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+    png = b"\x89PNG\r\n\x1a\nrest"
+    store = ReaderStore(tmp_path / "data")
+    for data, mime in ((svg, "image/svg+xml"), (png, "image/png")):
+        store.save_image("a1", Image(hashlib.sha256(data).hexdigest(), mime, data))
+    response = client.get(f"/api/items/a1/images/{hashlib.sha256(svg).hexdigest()}")
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/svg+xml"
+    assert response.headers["content-security-policy"] == (
+        "default-src 'none'; style-src 'unsafe-inline'"
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    plain = client.get(f"/api/items/a1/images/{hashlib.sha256(png).hexdigest()}")
+    assert "content-security-policy" not in plain.headers

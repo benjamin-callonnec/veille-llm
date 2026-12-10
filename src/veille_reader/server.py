@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 from starlette.requests import HTTPConnection
 
 from veille_reader import events
+from veille_reader.article import ArticleError, ensure_article
 from veille_reader.asking import ASK_TIMEOUT, MAX_REPLY, AskBroker
 from veille_reader.chat import stream_turn
 from veille_reader.compaction import Summarizer
@@ -274,6 +275,18 @@ def create_app(
             return JSONResponse({"reason": exc.reason}, status_code=status)
         return FileResponse(path, media_type="application/pdf")
 
+    @app.get("/api/items/{item_id}/article")
+    def item_article(item_id: str):  # noqa: ANN202
+        found = current_items().get(item_id)
+        if found is None:
+            return unknown()
+        try:
+            row = ensure_article(store, item_id, str(found.get("url", "")), fetch)
+        except ArticleError as exc:
+            status = 404 if exc.reason == "no_html" else 502
+            return JSONResponse({"reason": exc.reason}, status_code=status)
+        return {"html": row["html"], "title": row["title"], "version": row["version"]}
+
     @app.get("/api/items/{item_id}/structure")
     def item_structure(item_id: str):  # noqa: ANN202
         found = current_items().get(item_id)
@@ -297,15 +310,14 @@ def create_app(
         if stored is None:
             return unknown()
         data, mime = stored
-        return Response(
-            data,
-            media_type=mime,
-            headers={
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": "inline",
-                "Cache-Control": "private, max-age=31536000, immutable",
-            },
-        )
+        headers = {
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": "inline",
+            "Cache-Control": "private, max-age=31536000, immutable",
+        }
+        if mime == "image/svg+xml":  # an SVG opened on its own must not run scripts
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        return Response(data, media_type=mime, headers=headers)
 
     @app.get("/api/items/{item_id}/highlights")
     def list_highlights(item_id: str):  # noqa: ANN202
