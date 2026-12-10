@@ -53,3 +53,13 @@ test("finds a figure or a table by its caption, never a longer number", () => {
   expect(findLabel(el, "TABLE 1")?.id).toBe("t1");
   expect(findLabel(el, "figure 3")).toBeNull();
 });
+
+test("a figure with subfigures is found by its own caption, not a panel's", () => {
+  const el = root(
+    "<figure id='f2'>" +
+      "<figure class='ltx_figure_panel'><figcaption>(a) Left.</figcaption></figure>" +
+      "<figure class='ltx_figure_panel'><figcaption>(b) Right.</figcaption></figure>" +
+      "<figcaption>Figure 2: Both panels.</figcaption></figure>",
+  );
+  expect(findLabel(el, "figure 2")?.id).toBe("f2");
+});

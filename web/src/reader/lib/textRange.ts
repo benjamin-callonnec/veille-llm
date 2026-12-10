@@ -77,7 +77,7 @@ export function findLabel(root: HTMLElement, label: string): HTMLElement | null 
     .replace(/\s+/g, "\\s+");
   const pattern = new RegExp(`^${escaped}(?!\\.?\\d)`, "i");
   for (const figure of root.querySelectorAll<HTMLElement>("figure")) {
-    const caption = figure.querySelector("figcaption")?.textContent?.trim() ?? "";
+    const caption = figure.querySelector(":scope > figcaption")?.textContent?.trim() ?? "";
     if (pattern.test(caption)) return figure;
   }
   return null;
