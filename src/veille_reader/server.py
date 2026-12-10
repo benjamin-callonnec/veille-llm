@@ -18,6 +18,7 @@ from veille_reader import events
 from veille_reader.article import ArticleError, ensure_article
 from veille_reader.asking import ASK_TIMEOUT, MAX_REPLY, AskBroker
 from veille_reader.chat import stream_turn
+from veille_reader.citations import normalise
 from veille_reader.compaction import Summarizer
 from veille_reader.events import AgentRunner
 from veille_reader.images import IMAGE_ID, ImageError, decode_images
@@ -145,10 +146,22 @@ class AskAnswerIn(BaseModel):
 
 
 class HighlightIn(BaseModel):
-    page: int = Field(ge=1)
+    page: int | None = Field(default=None, ge=1)
     color: Literal["yellow", "green", "red"]
     text: str = Field(max_length=5000)
-    rects: list[Annotated[list[Unit], Field(min_length=4, max_length=4)]] = Field(max_length=200)
+    rects: list[Annotated[list[Unit], Field(min_length=4, max_length=4)]] | None = Field(
+        default=None, max_length=200
+    )
+    prefix: str | None = Field(default=None, max_length=200)
+    suffix: str | None = Field(default=None, max_length=200)
+
+
+def _page_of(pages: list[str], text: str) -> int | None:
+    """The first PDF page (1-based) whose text holds the passage, layout and punctuation aside."""
+    needle = normalise(text)
+    if not needle:
+        return None
+    return next((n for n, page in enumerate(pages, 1) if needle in normalise(page)), None)
 
 
 def _load_items(catalogue_path: Path) -> dict[str, dict]:
@@ -329,7 +342,12 @@ def create_app(
     def add_highlight(item_id: str, body: HighlightIn):  # noqa: ANN202
         if item_id not in current_items():
             return unknown()
-        hid = store.add_highlight(item_id, body.page, body.color, body.text, body.rects)
+        page = body.page
+        if page is None and (paper := store.paper_text(item_id)):
+            page = _page_of(paper["pages"], body.text)
+        hid = store.add_highlight(
+            item_id, page, body.color, body.text, body.rects, body.prefix, body.suffix
+        )
         return next(h for h in store.highlights(item_id) if h["id"] == hid)
 
     @app.delete("/api/items/{item_id}/highlights/{highlight_id}")

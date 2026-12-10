@@ -200,6 +200,31 @@ def test_highlights_post_get_delete(client):
     assert client.delete(f"/api/items/a1/highlights/{body['id']}").status_code == 404
 
 
+def test_highlight_without_rects(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text(
+        "a1", ["Intro page.", "We find that\nthe Loss-\nCurve drops."], []
+    )
+    body = {
+        "color": "green",
+        "text": "the loss curve",
+        "prefix": "We find that ",
+        "suffix": " drops",
+    }
+    created = client.post("/api/items/a1/highlights", json=body)
+    assert created.status_code == 201
+    row = created.json()
+    assert row["rects"] is None and row["page"] == 2
+    assert row["prefix"] == "We find that " and row["suffix"] == " drops"
+
+
+def test_highlight_page_unknown_stays_null(client, tmp_path):
+    ReaderStore(tmp_path / "data").save_paper_text("a1", ["Nothing here."], [])
+    row = client.post("/api/items/a1/highlights", json={"color": "red", "text": "absent"}).json()
+    assert row["page"] is None and row["rects"] is None
+    no_text = client.post("/api/items/b1/highlights", json={"color": "red", "text": "x"}).json()
+    assert no_text["page"] is None
+
+
 def test_highlights_unknown_item_is_404(client):
     assert client.get("/api/items/nope/highlights").status_code == 404
     assert client.post("/api/items/nope/highlights", json=HL).status_code == 404
@@ -215,6 +240,8 @@ def test_highlights_unknown_item_is_404(client):
         {"rects": [[0, 0, 1.5, 1]]},
         {"rects": [[-0.1, 0, 1, 1]]},
         {"rects": [[0, 0, 1]]},
+        {"prefix": "x" * 201},
+        {"suffix": "x" * 201},
     ],
 )
 def test_invalid_highlights_are_rejected_and_not_stored(client, patch):

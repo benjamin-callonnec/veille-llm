@@ -152,6 +152,25 @@ MIGRATIONS: list[str] = [
         checked_at TEXT NOT NULL
     );
     """,
+    # highlights made in the reading view carry text and context, no page or rects
+    """
+    CREATE TABLE highlights_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        item_id TEXT NOT NULL,
+        page INTEGER,
+        color TEXT NOT NULL,
+        text TEXT NOT NULL,
+        rects TEXT,
+        prefix TEXT,
+        suffix TEXT,
+        created_at TEXT NOT NULL
+    );
+    INSERT INTO highlights_new (id, item_id, page, color, text, rects, created_at)
+        SELECT id, item_id, page, color, text, rects, created_at FROM highlights;
+    DROP TABLE highlights;
+    ALTER TABLE highlights_new RENAME TO highlights;
+    CREATE INDEX highlights_item ON highlights (item_id);
+    """,
 ]
 MAX_VERSIONS = 50  # versions kept per report; older ones are purged
 MAX_HTML_CHARS = 400_000
@@ -247,21 +266,38 @@ class ReaderStore:
         ).fetchone()
         return row[0] if row else None
 
-    def add_highlight(
-        self, item_id: str, page: int, color: str, text: str, rects: list[list[float]]
+    def add_highlight(  # noqa: PLR0913
+        self,
+        item_id: str,
+        page: int | None,
+        color: str,
+        text: str,
+        rects: list[list[float]] | None,
+        prefix: str | None = None,
+        suffix: str | None = None,
     ) -> int:
         with self._con:
             cursor = self._con.execute(
-                "INSERT INTO highlights (item_id, page, color, text, rects, created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                (item_id, page, color, text, json.dumps(rects), datetime.now(UTC).isoformat()),
+                "INSERT INTO highlights"
+                " (item_id, page, color, text, rects, prefix, suffix, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    item_id,
+                    page,
+                    color,
+                    text,
+                    None if rects is None else json.dumps(rects),
+                    prefix,
+                    suffix,
+                    datetime.now(UTC).isoformat(),
+                ),
             )
         return int(cursor.lastrowid)
 
     def highlights(self, item_id: str) -> list[dict]:
         rows = self._con.execute(
-            "SELECT id, page, color, text, rects, created_at FROM highlights"
-            " WHERE item_id = ? ORDER BY page, id",
+            "SELECT id, page, color, text, rects, prefix, suffix, created_at FROM highlights"
+            " WHERE item_id = ? ORDER BY page IS NULL, page, id",
             (item_id,),
         ).fetchall()
         return [
@@ -270,8 +306,10 @@ class ReaderStore:
                 "page": r[1],
                 "color": r[2],
                 "text": r[3],
-                "rects": json.loads(r[4]),
-                "created_at": r[5],
+                "rects": None if r[4] is None else json.loads(r[4]),
+                "prefix": r[5],
+                "suffix": r[6],
+                "created_at": r[7],
             }
             for r in rows
         ]

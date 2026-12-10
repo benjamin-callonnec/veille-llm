@@ -277,3 +277,53 @@ def test_svg_image_round_trip(tmp_path):
     image_id = hashlib.sha256(svg).hexdigest()
     store.save_image("a", Image(image_id, "image/svg+xml", svg))
     assert store.image("a", image_id) == (svg, "image/svg+xml")
+
+
+def test_migration_keeps_old_highlights(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    previous = len(MIGRATIONS) - 1
+    con = sqlite3.connect(data / "reader.db")
+    for script in MIGRATIONS[:previous]:
+        con.executescript(script)
+    con.execute(
+        "INSERT INTO highlights (item_id, page, color, text, rects, created_at) VALUES"
+        " ('a', 2, 'green', 'later', '[[0.1, 0.2, 0.3, 0.04]]', 't2'),"
+        " ('a', 1, 'yellow', 'early', '[[0, 0, 1, 1]]', 't1')"
+    )
+    con.execute(f"PRAGMA user_version = {previous}")
+    con.commit()
+    con.close()
+    rows = ReaderStore(data).highlights("a")
+    assert rows == [
+        {
+            "id": 2,
+            "page": 1,
+            "color": "yellow",
+            "text": "early",
+            "rects": [[0, 0, 1, 1]],
+            "prefix": None,
+            "suffix": None,
+            "created_at": "t1",
+        },
+        {
+            "id": 1,
+            "page": 2,
+            "color": "green",
+            "text": "later",
+            "rects": [[0.1, 0.2, 0.3, 0.04]],
+            "prefix": None,
+            "suffix": None,
+            "created_at": "t2",
+        },
+    ]
+
+
+def test_text_only_highlight_round_trip_sorts_last(tmp_path):
+    store = ReaderStore(tmp_path / "data")
+    loose = store.add_highlight("a", None, "red", "loose", None, prefix="before ", suffix=" after")
+    placed = store.add_highlight("a", 3, "yellow", "placed", [[0, 0, 1, 1]])
+    rows = store.highlights("a")
+    assert [r["id"] for r in rows] == [placed, loose]
+    assert rows[1]["page"] is None and rows[1]["rects"] is None
+    assert rows[1]["prefix"] == "before " and rows[1]["suffix"] == " after"
