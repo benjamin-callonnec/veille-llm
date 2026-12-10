@@ -185,21 +185,23 @@
   color: var(--accent);
   border-color: var(--accent);
 }
-/* LaTeXML lists draw their own bullet or number (ltx_tag_item) before a paragraph block */
+/* LaTeXML lists draw their own bullet or number (ltx_tag_item) before the item's blocks: the
+   tag in a narrow column, every block (paragraphs, equations) below one another in the other */
 .article-view li.ltx_item {
-  display: flex;
-  gap: 0.6em;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.6em;
   align-items: baseline;
   list-style: none;
 }
+.article-view li.ltx_item > * {
+  grid-column: 2;
+}
 .article-view li.ltx_item > .ltx_tag_item {
-  flex: none;
+  grid-column: 1;
+  grid-row: 1 / span 99;
 }
-.article-view li.ltx_item > .ltx_para {
-  flex: 1;
-  min-width: 0;
-}
-.article-view li.ltx_item > .ltx_para > p:first-child {
+.article-view li.ltx_item > .ltx_para > :first-child {
   margin-top: 0;
 }
 .article-view ul.ltx_itemize,
@@ -220,10 +222,25 @@
 .article-view .ltx_font_smallcaps {
   font-variant: small-caps;
 }
-/* LaTeX text colours: as written on a light page; in the dark themes the lightness flips and the
-   hue stays (navy becomes light blue, black becomes light), like the inverted PDF */
+/* LaTeX text and box colours: as written on a light page; in the dark themes the lightness flips
+   and the hue stays (navy becomes light blue, black becomes light), like the inverted PDF */
 .article-view [style*="--ltx-fg-color"] {
-  color: oklch(from var(--ltx-fg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h);
+  color: var(--ltx-fg-color);
+}
+.article-view [style*="--ltx-bg-color"] {
+  background: var(--ltx-bg-color);
+}
+@supports (color: oklch(from red l c h)) {
+  .article-view [style*="--ltx-fg-color"] {
+    color: oklch(
+      from var(--ltx-fg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h
+    );
+  }
+  .article-view [style*="--ltx-bg-color"] {
+    background: oklch(
+      from var(--ltx-bg-color) calc(var(--ink-flip) + (1 - 2 * var(--ink-flip)) * l) c h
+    );
+  }
 }
 /* Front matter: title and authors centred like the PDF; what a template puts before the title
    (logos, links, notes) stays, quieter; LaTeXML's empty duplicate abstract is never shown */

@@ -259,6 +259,22 @@ def test_only_the_text_colour_survives_a_style():
     assert result is not None
     assert result.html == (
         '<p><span class="ltx_text ltx_font_bold" style="--ltx-fg-color:#163466">RLVB</span>'
-        '<span style="--ltx-fg-color:#163466">a</span><span>b</span>'
+        "<span>a</span><span>b</span>"
         '<span style="--ltx-fg-color:#000">c</span></p>'
+    )
+
+
+def test_a_coloured_box_keeps_its_background_with_its_text_colour():
+    body = (
+        "<span style='--ltx-fg-color:#FFFFFF;--ltx-bg-color:#0000FF'>box</span>"
+        "<span style='--ltx-fg-color:#fff;background:#00f'>plain</span>"
+        "<span style='--ltx-fg-color:#000;--ltx-fg-color:#c00'>last</span>"
+        "<span style='--ltx-fg-color:#12345'>bad</span>"
+    )
+    result = clean_article(page(body), BASE)
+    assert result is not None
+    assert result.html == (
+        '<span style="--ltx-fg-color:#FFFFFF;--ltx-bg-color:#0000FF">box</span>'
+        "<span>plain</span>"  # a background it cannot keep: the text colour goes too
+        '<span style="--ltx-fg-color:#c00">last</span><span>bad</span>'
     )

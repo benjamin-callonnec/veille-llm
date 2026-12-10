@@ -43,8 +43,11 @@ SVG_ATTRIBUTES = set(
     " overflow version".split()
 )
 SVG_URL = re.compile(r"url\(#[\w.:-]+\)")
-# The only part of a style kept: LaTeX's text colour, a plain hex value the reader's CSS uses.
-TEXT_COLOUR = re.compile(r"\s*--ltx-fg-color\s*:\s*(#[0-9a-fA-F]{3,8})\s*")
+# The only parts of a style kept: LaTeX's text and box colours, plain hex values the reader's CSS
+# uses. A text colour goes with any other background, which would leave it unreadable alone.
+COLOUR = re.compile(
+    r"\s*--ltx-(fg|bg)-color\s*:\s*(#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}))\s*"
+)
 DROPPED_CLASSES = {"ltx_page_header", "ltx_page_footer", "ltx_role_report", "ltx_dates"}
 PAPER_ID = re.compile(r"/html/(\d{4}\.\d{4,5}|[a-z-]+/\d{7})(?:v(\d+))?")
 
@@ -145,12 +148,22 @@ class _Cleaner(HTMLParser):
         self.out.append(f"<{tag}{rendered}>")
         return True
 
+    @staticmethod
+    def _colours(style: str) -> str:
+        colours: dict[str, str] = {}
+        for declaration in style.split(";"):
+            if match := COLOUR.fullmatch(declaration):
+                colours[match.group(1)] = match.group(2)  # the last one wins, as in CSS
+            elif "background" in declaration.lower():
+                colours["other-bg"] = ""
+        if "other-bg" in colours and "bg" not in colours:
+            return ""
+        return ";".join(f"--ltx-{k}-color:{colours[k]}" for k in ("fg", "bg") if k in colours)
+
     def _emit_start(self, tag: str, attrs: list[tuple[str, str | None]]) -> bool:
         kept = self._kept(attrs, ATTRIBUTES)
-        for declaration in (dict(attrs).get("style") or "").split(";"):
-            if colour := TEXT_COLOUR.fullmatch(declaration):
-                kept.append(("style", f"--ltx-fg-color:{colour.group(1)}"))
-                break
+        if style := self._colours(dict(attrs).get("style") or ""):
+            kept.append(("style", style))
         if tag == "sup" and "ltx_note_mark" in dict(kept).get("class", "").split():
             kept.append(("tabindex", "0"))  # a tap or Tab opens the footnote bubble
         if tag == "img":
