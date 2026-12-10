@@ -452,6 +452,7 @@ export function PdfViewer({
         onMouseUp={reportSelection}
         onMouseDown={tap.onMouseDown}
         onClick={tap.onClick}
+        onDoubleClick={tap.onDoubleClick}
         onKeyUp={(e) => e.shiftKey && reportSelection()}
       >
         <div className="pdf-canvas" style={{ height: totalHeight }}>
