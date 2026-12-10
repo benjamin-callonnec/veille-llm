@@ -2,7 +2,8 @@
    the settings gear floats. */
 .home-logo {
   position: absolute;
-  top: 12px;
+  /* its middle (14px + 32px / 2 = 30px) on the title line: the reader's 28px row with the star */
+  top: 14px;
   left: 16px;
   z-index: 5;
   display: inline-flex;

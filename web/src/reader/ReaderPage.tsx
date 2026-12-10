@@ -153,10 +153,26 @@ export function ReaderPage({
   const markInPdf = () => waiting && setInPdf(true);
   // a figure arXiv could not convert: the PDF view (saved, so the gear brings the reading back)
   const [pendingFigure, setPendingFigure] = useState<{ label: Label | null; near: number }>();
+  // the figure seen in the PDF, to come back to it in the article (undefined: no way back offered)
+  const [figureBack, setFigureBack] = useState<Label | null>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
+  useEffect(() => setFigureBack(undefined), [itemId]);
+  useEffect(() => {
+    if (view === "lecture") setFigureBack(undefined); // back by the gear: no stale way back
+  }, [view]);
   const openFigure = useCallback((label: Label | null, near: number) => {
     setPendingFigure({ label, near });
+    setFigureBack(label);
     saveReaderView(defaultStorage(), "pdf");
   }, []);
+  const backToArticle = () => {
+    if (figureBack) {
+      const label = `${figureBack.kind} ${figureBack.number}`;
+      setArticleTarget({ label, nonce: Date.now() });
+    }
+    setFigureBack(undefined);
+    saveReaderView(defaultStorage(), "lecture");
+  };
   // a jump waiting for the hidden view would fire when it shows again: drop it
   useEffect(() => {
     if (reading) setTarget(null);
@@ -431,6 +447,14 @@ export function ReaderPage({
         onKeyDownCapture={markInPdf}
       >
         {offer}
+        {view === "pdf" && figureBack !== undefined && article.state === "ready" && (
+          <p role="status" className="article-ready">
+            Figure vue dans le PDF
+            <button type="button" onClick={backToArticle}>
+              Revenir à la vue lecture
+            </button>
+          </p>
+        )}
         {pdfPane}
       </div>
     ) : (
