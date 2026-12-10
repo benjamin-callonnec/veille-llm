@@ -107,3 +107,38 @@
   background-color: var(--hl-red);
   color: #1c1c1a;
 }
+/* Footnotes: LaTeXML writes the note text inside the sentence; show it as a bubble on hover */
+.article-view .ltx_note {
+  position: relative;
+}
+.article-view .ltx_note > .ltx_note_mark {
+  color: var(--accent);
+  cursor: help;
+}
+.article-view .ltx_note_outer {
+  display: none;
+}
+.article-view .ltx_note:hover > .ltx_note_outer,
+.article-view .ltx_note:focus-within > .ltx_note_outer {
+  display: block;
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  top: 1.4em;
+  width: min(40ch, 70vw);
+  padding: 8px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-size: 0.85em;
+  line-height: 1.45;
+}
+.article-view .ltx_note_content > .ltx_note_mark,
+.article-view .ltx_note_content > .ltx_tag_note {
+  display: none;
+}
+/* LaTeX macros arXiv could not convert come out as raw names (\first): never shown */
+.article-view .ltx_ERROR {
+  display: none;
+}

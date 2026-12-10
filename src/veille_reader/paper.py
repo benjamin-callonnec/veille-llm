@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -32,6 +33,17 @@ def extract_pages(pdf_path: Path) -> list[str]:
         return pages
     except (OSError, PyPdfError, ValueError, KeyError, TypeError) as exc:
         raise PaperError(f"cannot read the PDF: {type(exc).__name__}") from None
+
+
+def pdf_version(pdf_path: Path, identifier: str) -> int | None:
+    """The version arXiv stamps in the margin of page 1 (`arXiv:<id>vN`), None when absent."""
+    try:
+        text = PdfReader(pdf_path).pages[0].extract_text() or ""
+    except (OSError, PyPdfError, ValueError, KeyError, TypeError, IndexError):
+        return None
+    # pypdf may split the rotated margin stamp with spaces or newlines
+    match = re.search(rf"arXiv:{re.escape(identifier)}v(\d+)", "".join(text.split()))
+    return int(match.group(1)) if match else None
 
 
 def extract_outline(pdf_path: Path) -> list[tuple[str, int]]:

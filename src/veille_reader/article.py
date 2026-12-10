@@ -13,6 +13,7 @@ from veille_reader.pdf import ARXIV_HOST, Fetcher, _lock_for, arxiv_id, default_
 from veille_reader.storage import ReaderStore
 
 RETRY_AFTER = timedelta(days=7)
+_VERSIONED = re.compile(r"v(\d+)$")
 MAX_IMAGE_BYTES_ARTICLE = 10 * 1024 * 1024
 # The cleaner emits `src` first on every kept <img>, and escapes text, so this only matches its own.
 _PLACEHOLDER_IMG = re.compile(r'<img src="\{\{img:(\d+)\}\}"([^>]*)>')
@@ -67,7 +68,10 @@ def ensure_article(
     item_url: str,
     fetch: Fetcher = default_fetcher,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    version: Callable[[], int | None] | None = None,
 ) -> dict:
+    """`version` gives the cached PDF's version, read only when the article must be fetched, so
+    the article says what the PDF says (the latest one when arXiv has no page for it)."""
     identifier = arxiv_id(item_url)
     if identifier is None:
         raise ArticleError("no_html")
@@ -76,15 +80,20 @@ def ensure_article(
     with _lock_for(identifier.replace("/", "_") + ".html"):
         if (row := _cached(store.article(item_id), now())) is not None:
             return row
-        url = html_url(identifier)
-        try:
-            raw = fetch(url)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 404:
+        urls = [html_url(identifier)]
+        wanted = None if _VERSIONED.search(identifier) or version is None else version()
+        if wanted is not None:  # the item url names no version: the PDF's one, else the latest
+            urls.insert(0, html_url(f"{identifier}v{wanted}"))
+        raw = url = None
+        for url in urls:
+            try:
+                raw = fetch(url)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise ArticleError("fetch_failed") from exc
+            except Exception as exc:
                 raise ArticleError("fetch_failed") from exc
-            raw = None
-        except Exception as exc:
-            raise ArticleError("fetch_failed") from exc
         if raw is not None and not raw.strip():  # an empty 200 is a glitch, not a known absence
             raise ArticleError("fetch_failed")
         article = clean_article(raw.decode("utf-8", errors="replace"), url) if raw else None
