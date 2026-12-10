@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { isMac, isTyping, keysFor } from "../lib/platform";
-import { loadReaderView, type ReaderView, saveReaderView } from "../lib/readerView";
+import {
+  loadReaderView,
+  onReaderViewChange,
+  type ReaderView,
+  saveReaderView,
+} from "../lib/readerView";
 import type { ShortcutGroup } from "../lib/shortcuts";
 import { loadSpeed, RATES, SPEEDS, type SpeechSpeed, saveSpeed } from "../lib/speechRate";
 import { applyTheme, defaultStorage, loadTheme, saveTheme, type Theme } from "../lib/theme";
@@ -39,6 +44,8 @@ export function SettingsMenu({ shortcuts, storage, platform, readerView }: Props
   const [theme, setTheme] = useState<Theme>(() => loadTheme(store));
   const [speed, setSpeed] = useState<SpeechSpeed>(() => loadSpeed(store));
   const [view, setView] = useState<ReaderView>(() => loadReaderView(store));
+  // the reader switches the view too (a figure shown in the PDF): the choice shows the one in use
+  useEffect(() => onReaderViewChange(setView), []);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -100,6 +107,8 @@ export function SettingsMenu({ shortcuts, storage, platform, readerView }: Props
                     name="reader-view"
                     checked={view === v}
                     onChange={() => chooseView(v)}
+                    // the checked one fires no change: a click still applies it (back from a figure)
+                    onClick={() => view === v && chooseView(v)}
                   />
                   {VIEW_LABELS[v]}
                 </label>

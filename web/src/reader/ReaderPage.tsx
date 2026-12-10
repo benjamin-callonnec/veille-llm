@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { IconButton } from "../components/Icon";
 import { type FavoritesApi, httpFavorites, useFavorites } from "../hooks/useFavorites";
 import { isTyping } from "../lib/platform";
-import { loadReaderView, onReaderViewChange, saveReaderView } from "../lib/readerView";
+import { loadReaderView, onReaderViewChange } from "../lib/readerView";
 import { defaultStorage } from "../lib/theme";
 import { formatModel } from "../lib/time";
 import { type ArticleSelection, ArticleView } from "./ArticleView";
@@ -160,10 +160,13 @@ export function ReaderPage({
   useEffect(() => {
     if (view === "lecture") setFigureBack(undefined); // back by the gear: no stale way back
   }, [view]);
+  // only this paper switches: the saved preference never changes, a new paper starts with it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new paper starts afresh
+  useEffect(() => setView(loadReaderView(defaultStorage())), [itemId]);
   const openFigure = useCallback((label: Label | null, near: number) => {
     setPendingFigure({ label, near });
     setFigureBack(label);
-    saveReaderView(defaultStorage(), "pdf");
+    setView("pdf");
   }, []);
   const backToArticle = () => {
     if (figureBack) {
@@ -171,7 +174,7 @@ export function ReaderPage({
       setArticleTarget({ label, nonce: Date.now() });
     }
     setFigureBack(undefined);
-    saveReaderView(defaultStorage(), "lecture");
+    setView("lecture");
   };
   // a jump waiting for the hidden view would fire when it shows again: drop it
   useEffect(() => {
