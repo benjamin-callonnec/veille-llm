@@ -9,6 +9,7 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ### Fixed
 - Send to Kindle: the document is named after the paper (mail subject and attachment name) instead of its arXiv number, so the Kindle lists it by its title.
+- Reading view, dark theme: figures with a transparent background (black lines) sit on a white card, so they stay readable.
 
 ## [0.23.0] - 2026-12-11
 
