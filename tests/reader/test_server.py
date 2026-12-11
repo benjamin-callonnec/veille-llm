@@ -503,7 +503,7 @@ def test_kindle_endpoint_sends_the_epub(tmp_path, catalogue):
     response = client.post("/api/items/a1/kindle")
     assert response.status_code == 204
     assert len(sent) == 1
-    assert next(sent[0].iter_attachments()).get_filename() == "2401.01234.epub"
+    assert next(sent[0].iter_attachments()).get_filename() == "Paper.epub"  # the title
 
 
 def test_kindle_endpoint_not_configured_409(tmp_path, catalogue):

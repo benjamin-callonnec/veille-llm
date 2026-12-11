@@ -5,6 +5,11 @@ Each merge of `develop` into `main` gets a version (see `.claude/skills/release`
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-11
+
+### Fixed
+- Send to Kindle: the document is named after the paper (mail subject and attachment name) instead of its arXiv number, so the Kindle lists it by its title.
+
 ## [0.23.0] - 2026-12-11
 
 ### Added
