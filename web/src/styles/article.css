@@ -49,6 +49,13 @@
   max-width: 100%;
   height: auto;
 }
+/* figures are drawn for a white page and often have a transparent background (black lines):
+   like the drawings, they keep a white card in the dark theme, colours never inverted */
+.article-view img.ltx_graphics {
+  padding: 4px;
+  background: #fff;
+  border-radius: 6px;
+}
 /* LaTeX tables: LaTeXML keeps booktabs rules and column alignment as ltx_* classes */
 .article-view table {
   width: max-content;
